@@ -35,7 +35,7 @@ begin
   raise exception 'not ok - expected error: %', descr;
 end $$;
 
-select '1..55';
+select '1..84';
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-000000000001', 'owner@test.local'),
@@ -109,23 +109,28 @@ values (
   'device-token-1', 1, 1
 );
 
+insert into public.invite_codes (id, owner_id, code, created_at)
+values
+  ('90000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000005', 'OWNER5CODE', 1),
+  ('90000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000004', 'SELFCODE4', 1);
+
 select pg_temp.ok(
   (select count(*) from pg_class c
    join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public'
      and c.relname in (
        'meter_readings', 'manual_readings', 'pens', 'insulin_doses',
-       'events', 'targets', 'shares', 'device_tokens'
+       'events', 'targets', 'shares', 'device_tokens', 'invite_codes'
      )
-     and c.relrowsecurity) = 8,
-  'RLS enabled on all 8 tables'
+     and c.relrowsecurity) = 9,
+  'RLS enabled on all 9 tables'
 );
 
 select pg_temp.ok(
   not exists (
     select 1 from unnest(array[
       'meter_readings', 'manual_readings', 'pens', 'insulin_doses',
-      'events', 'targets', 'shares', 'device_tokens'
+      'events', 'targets', 'shares', 'device_tokens', 'invite_codes'
     ]) t(name)
     where has_table_privilege('anon', 'public.' || t.name, 'SELECT')
        or has_table_privilege('anon', 'public.' || t.name, 'INSERT')
@@ -143,6 +148,16 @@ select pg_temp.ok(
   'authenticated grants: data select and meter insert-only'
 );
 
+select pg_temp.ok(
+  has_function_privilege('authenticated', 'public.redeem_invite(text)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.redeem_invite(text)', 'EXECUTE')
+  and has_function_privilege('authenticated', 'public.create_invite(uuid, text, bigint)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.create_invite(uuid, text, bigint)', 'EXECUTE')
+  and has_function_privilege('authenticated', 'public.revoke_share(uuid, bigint)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.revoke_share(uuid, bigint)', 'EXECUTE'),
+  'only authenticated can call sharing RPCs'
+);
+
 -- Owner
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000001","role":"authenticated"}';
@@ -155,6 +170,27 @@ select pg_temp.ok((select count(*) from public.events) = 3, 'owner sees own even
 select pg_temp.ok((select count(*) from public.targets) = 1, 'owner sees own targets');
 select pg_temp.ok((select count(*) from public.shares) = 2, 'owner sees own shares');
 select pg_temp.ok((select count(*) from public.device_tokens) = 1, 'owner sees own device tokens');
+
+select pg_temp.ok(
+  pg_temp.affected($$
+    insert into public.invite_codes (id, owner_id, code, created_at)
+    values ('90000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'OWNER1CODE', 2)
+  $$) = 1,
+  'owner creates own invite code'
+);
+select pg_temp.ok((select count(*) from public.invite_codes) = 1, 'owner sees only own invite codes');
+select pg_temp.expect_error($$
+  insert into public.invite_codes (id, owner_id, code, created_at)
+  values ('90000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000005', 'OTHERCODE', 2)
+$$, 'owner cannot create invite code for another owner');
+select pg_temp.ok(
+  public.create_invite('90000000-0000-0000-0000-000000000008'::uuid, ' owner1new ', 4) = 'OWNER1NEW',
+  'owner creates invite through RPC'
+);
+select pg_temp.ok(
+  (select revoked_at from public.invite_codes where id = '90000000-0000-0000-0000-000000000003') = 4,
+  'new invite revokes previous pending code'
+);
 
 select pg_temp.ok(
   pg_temp.affected($$
@@ -245,6 +281,33 @@ select pg_temp.ok(
 select pg_temp.ok((select count(*) from public.targets) = 1, 'viewer sees shared targets');
 select pg_temp.ok((select count(*) from public.shares) = 1, 'viewer sees own active share');
 select pg_temp.ok((select count(*) from public.device_tokens) = 0, 'viewer does not see device tokens');
+select pg_temp.ok((select count(*) from public.invite_codes) = 0, 'viewer cannot read invite codes');
+select pg_temp.expect_error($$
+  insert into public.invite_codes (id, owner_id, code, created_at)
+  values ('90000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'VIEWERCODE', 2)
+$$, 'viewer cannot create invite code');
+select pg_temp.ok(
+  pg_temp.affected($$
+    update public.shares set status = 'revoked', revoked_at = 2, updated_at = 2
+    where id = '70000000-0000-0000-0000-000000000001'
+  $$) = 0,
+  'viewer cannot update owner share'
+);
+select pg_temp.ok(
+  pg_temp.affected($$
+    delete from public.shares where id = '70000000-0000-0000-0000-000000000001'
+  $$) = 0,
+  'viewer cannot delete owner share'
+);
+select pg_temp.expect_error($$
+  insert into public.shares (id, owner_id, viewer_id, status, created_at, updated_at)
+  values ('70000000-0000-0000-0000-000000000003',
+          '00000000-0000-0000-0000-000000000005',
+          '00000000-0000-0000-0000-000000000002', 'active', 2, 2)
+$$, 'viewer cannot insert share');
+select pg_temp.expect_error($$
+  select public.redeem_invite('OWNER5CODE')
+$$, 'viewer with active share cannot accept another owner invite');
 
 select pg_temp.expect_error($$
   insert into public.manual_readings (id, owner_id, created_at, updated_at, measured_at, mg_dl)
@@ -317,6 +380,22 @@ select pg_temp.ok((select count(*) from public.events) = 0, 'stranger sees no ev
 select pg_temp.ok((select count(*) from public.targets) = 0, 'stranger sees no targets');
 select pg_temp.ok((select count(*) from public.shares) = 0, 'stranger sees no shares');
 select pg_temp.ok((select count(*) from public.device_tokens) = 0, 'stranger sees no device tokens');
+select pg_temp.ok(
+  (select count(*) from public.invite_codes where owner_id = '00000000-0000-0000-0000-000000000005') = 0,
+  'stranger cannot read another owner invite codes'
+);
+select pg_temp.expect_error($$
+  select public.redeem_invite('SELFCODE4')
+$$, 'owner cannot accept own invite code');
+select pg_temp.expect_error($$
+  select public.revoke_share('70000000-0000-0000-0000-000000000001'::uuid, 3000)
+$$, 'stranger cannot revoke another owner share');
+select pg_temp.expect_error($$
+  insert into public.shares (id, owner_id, viewer_id, status, created_at, updated_at)
+  values ('70000000-0000-0000-0000-000000000004',
+          '00000000-0000-0000-0000-000000000005',
+          '00000000-0000-0000-0000-000000000004', 'active', 2, 2)
+$$, 'stranger cannot insert share directly');
 
 select pg_temp.expect_error($$
   insert into public.manual_readings (id, owner_id, created_at, updated_at, measured_at, mg_dl)
@@ -337,6 +416,110 @@ select pg_temp.ok(
     where id = '20000000-0000-0000-0000-000000000001'
   $$) = 0,
   'stranger cannot delete owner data'
+);
+
+select pg_temp.ok(
+  public.redeem_invite('  owner5code ') = '00000000-0000-0000-0000-000000000005'::uuid,
+  'stranger redeems invite code and becomes viewer'
+);
+select pg_temp.ok(
+  (select count(*) from public.pens where owner_id = '00000000-0000-0000-0000-000000000005') = 1,
+  'new viewer sees owner data after redeem'
+);
+
+-- Used code cannot be reused; an Owner with an active Viewer rejects another invite.
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000003","role":"authenticated"}';
+
+select pg_temp.expect_error($$
+  select public.redeem_invite('OWNER5CODE')
+$$, 'used invite code cannot be redeemed again');
+
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000005","role":"authenticated"}';
+
+select pg_temp.ok(
+  pg_temp.affected($$
+    insert into public.invite_codes (id, owner_id, code, created_at)
+    values ('90000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000005', 'OWNER5BCODE', 3)
+  $$) = 1,
+  'owner creates second invite code'
+);
+
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000003","role":"authenticated"}';
+
+select pg_temp.expect_error($$
+  select public.redeem_invite('OWNER5BCODE')
+$$, 'owner with active viewer rejects another viewer');
+
+-- Owner revokes the Viewer.
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000005","role":"authenticated"}';
+
+select pg_temp.ok(
+  (select count(*) from public.shares where viewer_id = '00000000-0000-0000-0000-000000000004') = 1,
+  'owner sees share to revoke'
+);
+select pg_temp.ok(
+  pg_temp.affected($$
+    select public.revoke_share(
+      (select id from public.shares
+       where owner_id = '00000000-0000-0000-0000-000000000005'
+         and viewer_id = '00000000-0000-0000-0000-000000000004'),
+      3000
+    )
+  $$) = 1,
+  'owner revokes viewer share through RPC'
+);
+
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000004","role":"authenticated"}';
+
+select pg_temp.ok(
+  (select count(*) from public.pens where owner_id = '00000000-0000-0000-0000-000000000005') = 0,
+  'revoked viewer loses access to owner data'
+);
+select pg_temp.ok((select count(*) from public.shares) = 0, 'revoked viewer no longer sees share');
+
+-- Re-invite reactivates the same share row.
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000005","role":"authenticated"}';
+
+select pg_temp.ok(
+  pg_temp.affected($$
+    insert into public.invite_codes (id, owner_id, code, created_at)
+    values ('90000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000005', 'OWNER5CCODE', 4)
+  $$) = 1,
+  'owner creates new invite after revoke'
+);
+
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000004","role":"authenticated"}';
+
+select pg_temp.ok(
+  public.redeem_invite('OWNER5CCODE') = '00000000-0000-0000-0000-000000000005'::uuid,
+  'revoked viewer can redeem new invite'
+);
+select pg_temp.ok(
+  (select count(*) from public.pens where owner_id = '00000000-0000-0000-0000-000000000005') = 1,
+  're-invited viewer sees owner data again'
+);
+
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000005","role":"authenticated"}';
+
+select pg_temp.ok(
+  (select count(*) from public.shares where viewer_id = '00000000-0000-0000-0000-000000000004') = 1,
+  're-invite reuses the existing share row'
 );
 
 reset role;
