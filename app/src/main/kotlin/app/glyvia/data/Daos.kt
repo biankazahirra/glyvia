@@ -174,5 +174,29 @@ interface SyncStateDao {
   suspend fun save(state: MeterSyncStateEntity): Long
 }
 
+@Dao
+interface OutboxDao {
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun enqueue(entry: OutboxEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun enqueueAll(entries: List<OutboxEntity>)
+
+  @Query("SELECT * FROM outbox ORDER BY queued_at, entity_type, entity_id LIMIT :limit")
+  suspend fun next(limit: Int): List<OutboxEntity>
+
+  @Query("DELETE FROM outbox WHERE entity_type = :entityType AND entity_id = :entityId")
+  suspend fun remove(entityType: String, entityId: String)
+
+  @Query("DELETE FROM outbox")
+  suspend fun clear()
+
+  @Query("SELECT COUNT(*) FROM outbox")
+  fun observeCount(): Flow<Int>
+
+  @Query("SELECT COUNT(*) FROM outbox")
+  suspend fun count(): Int
+}
+
 
 

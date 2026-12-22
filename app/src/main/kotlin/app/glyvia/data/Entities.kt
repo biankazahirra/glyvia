@@ -115,3 +115,10 @@ data class MeterSyncStateEntity(
   @ColumnInfo(name = "last_sequence") val lastSequence: Int? = null,
   @ColumnInfo(name = "last_sync_at") val lastSyncAt: Long? = null,
 )
+
+@Entity(tableName = "outbox", primaryKeys = ["entity_type", "entity_id"])
+data class OutboxEntity(
+  @ColumnInfo(name = "entity_type") val entityType: String,
+  @ColumnInfo(name = "entity_id") val entityId: String,
+  @ColumnInfo(name = "queued_at") val queuedAt: Long,
+)

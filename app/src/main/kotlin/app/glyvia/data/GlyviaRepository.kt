@@ -2,6 +2,7 @@ package app.glyvia.data
 
 import androidx.room.withTransaction
 import app.glyvia.ble.MeterReading
+import app.glyvia.cloud.CloudTable
 import app.glyvia.domain.DosePurpose
 import app.glyvia.domain.DoseRecord
 import app.glyvia.domain.EventType
@@ -22,7 +23,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
-class GlyviaRepository(private val db: GlyviaDatabase) {
+class GlyviaRepository(
+  private val db: GlyviaDatabase,
+  private val onOutboxChanged: () -> Unit = {},
+) {
   private val meterReadings = db.meterReadingDao()
   private val manualReadings = db.manualReadingDao()
   private val pens = db.penDao()
@@ -31,6 +35,31 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
   private val targets = db.targetDao()
   private val audit = db.auditDao()
   private val syncState = db.syncStateDao()
+  private val outbox = db.outboxDao()
+
+  private suspend fun enqueue(type: CloudTable, entityId: String, now: Long) {
+    outbox.enqueue(OutboxEntity(type.tableName, entityId, now))
+    onOutboxChanged()
+  }
+
+  suspend fun enqueueAllLocal(now: Long = System.currentTimeMillis()) {
+    val entries = buildList {
+      meterReadings.getAllIncludingControl().forEach { add(OutboxEntity(CloudTable.METER_READINGS.tableName, it.id, now)) }
+      manualReadings.getAll().forEach { add(OutboxEntity(CloudTable.MANUAL_READINGS.tableName, it.id, now)) }
+      pens.getAll().forEach { add(OutboxEntity(CloudTable.PENS.tableName, it.id, now)) }
+      doses.getAll().forEach { add(OutboxEntity(CloudTable.INSULIN_DOSES.tableName, it.id, now)) }
+      events.getAll().forEach { add(OutboxEntity(CloudTable.EVENTS.tableName, it.id, now)) }
+      targets.getAll().forEach { add(OutboxEntity(CloudTable.TARGETS.tableName, it.id, now)) }
+    }
+    if (entries.isNotEmpty()) {
+      db.withTransaction { outbox.enqueueAll(entries) }
+      onOutboxChanged()
+    }
+  }
+
+  fun observeOutboxCount(): Flow<Int> = outbox.observeCount()
+
+  suspend fun pendingOutboxCount(): Int = outbox.count()
 
   suspend fun ensureSeeded() {
     db.withTransaction {
@@ -161,7 +190,10 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
         syncedAt = null,
       )
     }
-    val inserted = meterReadings.insertAll(entities).count { it != -1L }
+    val rowIds = meterReadings.insertAll(entities)
+    entities.forEachIndexed { index, entity ->
+      if (rowIds[index] != -1L) enqueue(CloudTable.METER_READINGS, entity.id, nowMillis)
+    }
     syncState.save(
       MeterSyncStateEntity(
         id = 1,
@@ -170,7 +202,7 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
         lastSyncAt = nowMillis,
       ),
     )
-    inserted
+    rowIds.count { it != -1L }
   }
 
   suspend fun importLegacyReadings(readings: List<MeterReading>): Int = db.withTransaction {
@@ -193,7 +225,11 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
         syncedAt = null,
       )
     }
-    meterReadings.insertAll(entities).count { it != -1L }
+    val rowIds = meterReadings.insertAll(entities)
+    entities.forEachIndexed { index, entity ->
+      if (rowIds[index] != -1L) enqueue(CloudTable.METER_READINGS, entity.id, now)
+    }
+    rowIds.count { it != -1L }
   }
 
   suspend fun logManualReading(mgDl: Int, measuredAt: Long): String {
@@ -202,6 +238,7 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
     val now = System.currentTimeMillis()
     manualReadings.insert(ManualReadingEntity(id, createdAt = now, updatedAt = now, measuredAt = measuredAt, mgDl = mgDl))
     audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "manual_readings", entityId = id, action = "create", details = "mgDl=$mgDl measuredAt=$measuredAt"))
+    enqueue(CloudTable.MANUAL_READINGS, id, now)
     return id
   }
 
@@ -212,6 +249,7 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
       val old = manualReadings.getById(id) ?: error("Reading not found")
       manualReadings.updateContent(id, mgDl, measuredAt, now)
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "manual_readings", entityId = id, action = "edit", details = "old=${old.mgDl}@${old.measuredAt}; new=$mgDl@$measuredAt"))
+      enqueue(CloudTable.MANUAL_READINGS, id, now)
     }
   }
 
@@ -220,6 +258,7 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
     db.withTransaction {
       manualReadings.voidRecord(id, now)
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "manual_readings", entityId = id, action = "void", details = "voided_at=$now"))
+      enqueue(CloudTable.MANUAL_READINGS, id, now)
     }
   }
 
@@ -230,6 +269,7 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
     db.withTransaction {
       doses.insert(InsulinDoseEntity(id, createdAt = now, updatedAt = now, penId = penId, units = units, purpose = purpose.name, takenAt = takenAt, readingId = readingId))
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "insulin_doses", entityId = id, action = "create", details = "pen=$penId units=$units purpose=${purpose.name} takenAt=$takenAt"))
+      enqueue(CloudTable.INSULIN_DOSES, id, now)
     }
     return id
   }
@@ -241,6 +281,7 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
       val old = doses.getById(id) ?: error("Dose not found")
       doses.updateContent(id, penId, units, purpose.name, takenAt, readingId, now)
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "insulin_doses", entityId = id, action = "edit", details = "old=${old.penId},${old.units},${old.purpose}@${old.takenAt}; new=$penId,$units,${purpose.name}@$takenAt"))
+      enqueue(CloudTable.INSULIN_DOSES, id, now)
     }
   }
 
@@ -249,6 +290,7 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
     db.withTransaction {
       doses.voidRecord(id, now)
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "insulin_doses", entityId = id, action = "void", details = "voided_at=$now"))
+      enqueue(CloudTable.INSULIN_DOSES, id, now)
     }
   }
 
@@ -281,6 +323,7 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
         ),
       )
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "events", entityId = id, action = "create", details = "type=${type.name} value=$value tags=${tags.joinToString(",")}"))
+      enqueue(CloudTable.EVENTS, id, now)
     }
     return id
   }
@@ -301,6 +344,7 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
       val old = events.getById(id) ?: error("Event not found")
       events.updateContent(id, type.name, value, unit, tags.joinToString(","), text, occurredAt, readingId, shared, now)
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "events", entityId = id, action = "edit", details = "old=${old.type},${old.value},${old.tags}; new=${type.name},$value,${tags.joinToString(",")}"))
+      enqueue(CloudTable.EVENTS, id, now)
     }
   }
 
@@ -309,6 +353,7 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
     db.withTransaction {
       events.voidRecord(id, now)
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "events", entityId = id, action = "void", details = "voided_at=$now"))
+      enqueue(CloudTable.EVENTS, id, now)
     }
   }
 
@@ -317,9 +362,11 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
     db.withTransaction {
       val pen = pens.getById(penId) ?: error("Pen not found")
       require(pen.kind == PenKind.BASAL.name) { "Only a basal pen can be active basal" }
+      val previouslyActive = pens.getAll().filter { it.kind == PenKind.BASAL.name && it.active }.map { it.id }
       pens.deactivateBasal(now)
       pens.activatePen(penId, now)
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "pens", entityId = penId, action = "activate_basal", details = "date=$now"))
+      (previouslyActive + penId).distinct().forEach { enqueue(CloudTable.PENS, it, now) }
     }
   }
 
@@ -329,6 +376,7 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
       val pen = pens.getById(penId) ?: error("Pen not found")
       pens.archive(penId, now)
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "pens", entityId = penId, action = "archive", details = "name=${pen.name} date=$now"))
+      enqueue(CloudTable.PENS, penId, now)
     }
   }
 
@@ -340,6 +388,7 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
       val old = pens.getById(penId) ?: error("Pen not found")
       pens.updatePreset(penId, name.trim(), step, now)
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "pens", entityId = penId, action = "edit", details = "old=${old.name},${old.step}; new=${name.trim()},$step"))
+      enqueue(CloudTable.PENS, penId, now)
     }
   }
 
@@ -350,6 +399,7 @@ class GlyviaRepository(private val db: GlyviaDatabase) {
     db.withTransaction {
       targets.update(id, timeFrom, timeTo, low, high, now)
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "targets", entityId = id, action = "edit", details = "from=$timeFrom to=$timeTo low=$low high=$high"))
+      enqueue(CloudTable.TARGETS, id, now)
     }
   }
 }

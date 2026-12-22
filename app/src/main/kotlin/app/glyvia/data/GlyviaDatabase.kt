@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
   entities = [
@@ -15,8 +17,9 @@ import androidx.room.RoomDatabase
     TargetEntity::class,
     AuditEntity::class,
     MeterSyncStateEntity::class,
+    OutboxEntity::class,
   ],
-  version = 1,
+  version = 2,
   exportSchema = true,
 )
 abstract class GlyviaDatabase : RoomDatabase() {
@@ -28,8 +31,18 @@ abstract class GlyviaDatabase : RoomDatabase() {
   abstract fun targetDao(): TargetDao
   abstract fun auditDao(): AuditDao
   abstract fun syncStateDao(): SyncStateDao
+  abstract fun outboxDao(): OutboxDao
 
   companion object {
+    private val MIGRATION_1_2 = object : Migration(1, 2) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          "CREATE TABLE IF NOT EXISTS `outbox` (`entity_type` TEXT NOT NULL, `entity_id` TEXT NOT NULL, " +
+            "`queued_at` INTEGER NOT NULL, PRIMARY KEY(`entity_type`, `entity_id`))",
+        )
+      }
+    }
+
     @Volatile
     private var instance: GlyviaDatabase? = null
 
@@ -39,7 +52,7 @@ abstract class GlyviaDatabase : RoomDatabase() {
           context.applicationContext,
           GlyviaDatabase::class.java,
           "glyvia.db",
-        ).build().also { instance = it }
+        ).addMigrations(MIGRATION_1_2).build().also { instance = it }
       }
   }
 }
