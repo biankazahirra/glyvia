@@ -11,7 +11,6 @@ import android.content.Context
 import android.os.Build
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,8 +50,7 @@ class MeterBleClient(private val context: Context) {
     private var pendingDescriptor: CompletableDeferred<Unit>? = null
     private var pendingRead: CompletableDeferred<ByteArray>? = null
     private var pendingWrite: CompletableDeferred<Unit>? = null
-    private val racpIndications = Channel<RacpIndication>(Channel.BUFFERED)
-    private val measurements = mutableListOf<MeterReading>()
+    private val notifications = MeterNotificationBuffer()
     private var meterSerial: String = device.address
 
     private val callback = object : BluetoothGattCallback() {
@@ -139,13 +137,7 @@ class MeterBleClient(private val context: Context) {
     }
 
     private fun handleNotification(uuid: java.util.UUID, value: ByteArray) {
-      when (uuid) {
-        BleUuids.MEASUREMENT -> {
-          val reading = GlucoseMeasurementParser.parse(value, meterSerial)
-          if (reading != null) synchronized(lock) { measurements.add(reading) }
-        }
-        BleUuids.CONTEXT -> Unit
-      }
+      notifications.onNotification(uuid, value, meterSerial)
     }
 
     private fun failAll(error: Throwable) {
@@ -157,7 +149,7 @@ class MeterBleClient(private val context: Context) {
       descriptor?.completeExceptionally(error)
       read?.completeExceptionally(error)
       write?.completeExceptionally(error)
-      racpIndications.close(error)
+      notifications.close(error)
     }
 
     suspend fun run(fromSequence: Int?): MeterSyncResult {
@@ -184,7 +176,7 @@ class MeterBleClient(private val context: Context) {
 
       val response = withTimeout(RACP_TIMEOUT_MS) { awaitTerminalResponse() }
       delay(NOTIFICATION_SETTLE_MS)
-      val readings = synchronized(lock) { measurements.toList() }
+      val readings = notifications.readings()
 
       return when (response) {
         RacpResponse.SUCCESS -> MeterSyncResult(meterSerial, readings, noRecords = false)
@@ -317,7 +309,7 @@ class MeterBleClient(private val context: Context) {
 
     private suspend fun awaitTerminalResponse(): RacpResponse {
       while (true) {
-        when (val indication = racpIndications.receive()) {
+        when (val indication = notifications.nextRacpIndication()) {
           is RacpIndication.Response -> return indication.response
           is RacpIndication.RecordCount -> if (indication.count == 0) return RacpResponse.NO_RECORDS_FOUND
           RacpIndication.Invalid -> Unit
@@ -334,7 +326,7 @@ class MeterBleClient(private val context: Context) {
         current?.disconnect()
         current?.close()
       }
-      racpIndications.cancel()
+      notifications.cancel()
     }
   }
 
