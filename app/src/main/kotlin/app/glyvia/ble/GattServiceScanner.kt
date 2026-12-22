@@ -57,7 +57,7 @@ private fun formatUuid(uuid: UUID): String {
 }
 
 class GattServiceScanner(private val context: Context) {
-  suspend fun scan(device: BluetoothDevice): List<String> {
+  suspend fun scan(device: BluetoothDevice): List<String> = MeterGattGate.run {
     val connected = CompletableDeferred<Unit>()
     val discovered = CompletableDeferred<Unit>()
     val callback = object : BluetoothGattCallback() {
@@ -93,7 +93,7 @@ class GattServiceScanner(private val context: Context) {
       } catch (_: TimeoutCancellationException) {
         throw MeterSyncException("Service discovery timed out")
       }
-      return formatScannedServices(
+      return@run formatScannedServices(
         gatt.services.map { service ->
           ScannedService(
             uuid = service.uuid,

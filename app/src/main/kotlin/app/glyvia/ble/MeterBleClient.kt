@@ -16,13 +16,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 
+internal object MeterGattGate {
+  private val mutex = Mutex()
+
+  suspend fun <T> run(block: suspend () -> T): T = mutex.withLock { block() }
+}
+
 class MeterBleClient(private val context: Context) {
-  suspend fun sync(device: BluetoothDevice, fromSequence: Int?): MeterSyncResult {
+  suspend fun sync(device: BluetoothDevice, fromSequence: Int?): MeterSyncResult = MeterGattGate.run {
     var lastStatus: Int? = null
     for (attempt in 0 until MAX_ATTEMPTS) {
       val session = GattSession(context, device)
       try {
-        return session.run(fromSequence)
+        return@run session.run(fromSequence)
       } catch (e: GattStatusException) {
         if (e.status != GATT_ERROR_133) {
           throw MeterSyncException("Meter GATT operation failed (${e.status})")
