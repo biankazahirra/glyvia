@@ -39,7 +39,6 @@ class GlyviaRepository(
 
   private suspend fun enqueue(type: CloudTable, entityId: String, now: Long) {
     outbox.enqueue(OutboxEntity(type.tableName, entityId, now))
-    onOutboxChanged()
   }
 
   suspend fun enqueueAllLocal(now: Long = System.currentTimeMillis()) {
@@ -172,73 +171,84 @@ class GlyviaRepository(
     incoming: List<MeterReading>,
     lastSequence: Int?,
     nowMillis: Long = System.currentTimeMillis(),
-  ): Int = db.withTransaction {
-    val entities = incoming.map { reading ->
-      MeterReadingEntity(
-        id = UUID.randomUUID().toString(),
-        createdAt = nowMillis,
-        updatedAt = nowMillis,
-        meterSerial = reading.meterSerial.ifBlank { serial },
-        sequenceNumber = reading.sequence,
-        meterTime = reading.meterTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-        timeOffsetMin = reading.timeOffsetMin,
-        timezone = reading.timezone,
-        mgDl = reading.mgDl,
-        status = reading.status.name,
-        sampleType = reading.sampleType.code,
-        rawBytes = reading.rawHex,
-        syncedAt = null,
+  ): Int {
+    val added = db.withTransaction {
+      val entities = incoming.map { reading ->
+        MeterReadingEntity(
+          id = UUID.randomUUID().toString(),
+          createdAt = nowMillis,
+          updatedAt = nowMillis,
+          meterSerial = reading.meterSerial.ifBlank { serial },
+          sequenceNumber = reading.sequence,
+          meterTime = reading.meterTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+          timeOffsetMin = reading.timeOffsetMin,
+          timezone = reading.timezone,
+          mgDl = reading.mgDl,
+          status = reading.status.name,
+          sampleType = reading.sampleType.code,
+          rawBytes = reading.rawHex,
+          syncedAt = null,
+        )
+      }
+      val rowIds = meterReadings.insertAll(entities)
+      entities.forEachIndexed { index, entity ->
+        if (rowIds[index] != -1L) enqueue(CloudTable.METER_READINGS, entity.id, nowMillis)
+      }
+      syncState.save(
+        MeterSyncStateEntity(
+          id = 1,
+          lastSerial = serial,
+          lastSequence = lastSequence,
+          lastSyncAt = nowMillis,
+        ),
       )
+      rowIds.count { it != -1L }
     }
-    val rowIds = meterReadings.insertAll(entities)
-    entities.forEachIndexed { index, entity ->
-      if (rowIds[index] != -1L) enqueue(CloudTable.METER_READINGS, entity.id, nowMillis)
-    }
-    syncState.save(
-      MeterSyncStateEntity(
-        id = 1,
-        lastSerial = serial,
-        lastSequence = lastSequence,
-        lastSyncAt = nowMillis,
-      ),
-    )
-    rowIds.count { it != -1L }
+    if (added > 0) onOutboxChanged()
+    return added
   }
 
-  suspend fun importLegacyReadings(readings: List<MeterReading>): Int = db.withTransaction {
-    if (readings.isEmpty()) return@withTransaction 0
-    val now = System.currentTimeMillis()
-    val entities = readings.map { reading ->
-      MeterReadingEntity(
-        id = UUID.randomUUID().toString(),
-        createdAt = now,
-        updatedAt = now,
-        meterSerial = reading.meterSerial,
-        sequenceNumber = reading.sequence,
-        meterTime = reading.meterTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-        timeOffsetMin = reading.timeOffsetMin,
-        timezone = reading.timezone,
-        mgDl = reading.mgDl,
-        status = reading.status.name,
-        sampleType = reading.sampleType.code,
-        rawBytes = reading.rawHex,
-        syncedAt = null,
-      )
+  suspend fun importLegacyReadings(readings: List<MeterReading>): Int {
+    if (readings.isEmpty()) return 0
+    val added = db.withTransaction {
+      val now = System.currentTimeMillis()
+      val entities = readings.map { reading ->
+        MeterReadingEntity(
+          id = UUID.randomUUID().toString(),
+          createdAt = now,
+          updatedAt = now,
+          meterSerial = reading.meterSerial,
+          sequenceNumber = reading.sequence,
+          meterTime = reading.meterTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+          timeOffsetMin = reading.timeOffsetMin,
+          timezone = reading.timezone,
+          mgDl = reading.mgDl,
+          status = reading.status.name,
+          sampleType = reading.sampleType.code,
+          rawBytes = reading.rawHex,
+          syncedAt = null,
+        )
+      }
+      val rowIds = meterReadings.insertAll(entities)
+      entities.forEachIndexed { index, entity ->
+        if (rowIds[index] != -1L) enqueue(CloudTable.METER_READINGS, entity.id, now)
+      }
+      rowIds.count { it != -1L }
     }
-    val rowIds = meterReadings.insertAll(entities)
-    entities.forEachIndexed { index, entity ->
-      if (rowIds[index] != -1L) enqueue(CloudTable.METER_READINGS, entity.id, now)
-    }
-    rowIds.count { it != -1L }
+    if (added > 0) onOutboxChanged()
+    return added
   }
 
   suspend fun logManualReading(mgDl: Int, measuredAt: Long): String {
     require(mgDl > 0) { "Glucose value must be positive" }
     val id = UUID.randomUUID().toString()
     val now = System.currentTimeMillis()
-    manualReadings.insert(ManualReadingEntity(id, createdAt = now, updatedAt = now, measuredAt = measuredAt, mgDl = mgDl))
-    audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "manual_readings", entityId = id, action = "create", details = "mgDl=$mgDl measuredAt=$measuredAt"))
-    enqueue(CloudTable.MANUAL_READINGS, id, now)
+    db.withTransaction {
+      manualReadings.insert(ManualReadingEntity(id, createdAt = now, updatedAt = now, measuredAt = measuredAt, mgDl = mgDl))
+      audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "manual_readings", entityId = id, action = "create", details = "mgDl=$mgDl measuredAt=$measuredAt"))
+      enqueue(CloudTable.MANUAL_READINGS, id, now)
+    }
+    onOutboxChanged()
     return id
   }
 
@@ -251,6 +261,7 @@ class GlyviaRepository(
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "manual_readings", entityId = id, action = "edit", details = "old=${old.mgDl}@${old.measuredAt}; new=$mgDl@$measuredAt"))
       enqueue(CloudTable.MANUAL_READINGS, id, now)
     }
+    onOutboxChanged()
   }
 
   suspend fun voidManualReading(id: String) {
@@ -260,6 +271,7 @@ class GlyviaRepository(
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "manual_readings", entityId = id, action = "void", details = "voided_at=$now"))
       enqueue(CloudTable.MANUAL_READINGS, id, now)
     }
+    onOutboxChanged()
   }
 
   suspend fun logInsulin(penId: String, units: Double, purpose: DosePurpose, takenAt: Long, readingId: String?): String {
@@ -271,6 +283,7 @@ class GlyviaRepository(
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "insulin_doses", entityId = id, action = "create", details = "pen=$penId units=$units purpose=${purpose.name} takenAt=$takenAt"))
       enqueue(CloudTable.INSULIN_DOSES, id, now)
     }
+    onOutboxChanged()
     return id
   }
 
@@ -283,6 +296,7 @@ class GlyviaRepository(
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "insulin_doses", entityId = id, action = "edit", details = "old=${old.penId},${old.units},${old.purpose}@${old.takenAt}; new=$penId,$units,${purpose.name}@$takenAt"))
       enqueue(CloudTable.INSULIN_DOSES, id, now)
     }
+    onOutboxChanged()
   }
 
   suspend fun voidInsulin(id: String) {
@@ -292,6 +306,7 @@ class GlyviaRepository(
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "insulin_doses", entityId = id, action = "void", details = "voided_at=$now"))
       enqueue(CloudTable.INSULIN_DOSES, id, now)
     }
+    onOutboxChanged()
   }
 
   suspend fun logEvent(
@@ -325,6 +340,7 @@ class GlyviaRepository(
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "events", entityId = id, action = "create", details = "type=${type.name} value=$value tags=${tags.joinToString(",")}"))
       enqueue(CloudTable.EVENTS, id, now)
     }
+    onOutboxChanged()
     return id
   }
 
@@ -346,6 +362,7 @@ class GlyviaRepository(
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "events", entityId = id, action = "edit", details = "old=${old.type},${old.value},${old.tags}; new=${type.name},$value,${tags.joinToString(",")}"))
       enqueue(CloudTable.EVENTS, id, now)
     }
+    onOutboxChanged()
   }
 
   suspend fun voidEvent(id: String) {
@@ -355,6 +372,7 @@ class GlyviaRepository(
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "events", entityId = id, action = "void", details = "voided_at=$now"))
       enqueue(CloudTable.EVENTS, id, now)
     }
+    onOutboxChanged()
   }
 
   suspend fun setActiveBasal(penId: String) {
@@ -368,6 +386,7 @@ class GlyviaRepository(
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "pens", entityId = penId, action = "activate_basal", details = "date=$now"))
       (previouslyActive + penId).distinct().forEach { enqueue(CloudTable.PENS, it, now) }
     }
+    onOutboxChanged()
   }
 
   suspend fun archivePen(penId: String) {
@@ -378,6 +397,7 @@ class GlyviaRepository(
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "pens", entityId = penId, action = "archive", details = "name=${pen.name} date=$now"))
       enqueue(CloudTable.PENS, penId, now)
     }
+    onOutboxChanged()
   }
 
   suspend fun updatePenPreset(penId: String, name: String, step: Double) {
@@ -390,6 +410,7 @@ class GlyviaRepository(
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "pens", entityId = penId, action = "edit", details = "old=${old.name},${old.step}; new=${name.trim()},$step"))
       enqueue(CloudTable.PENS, penId, now)
     }
+    onOutboxChanged()
   }
 
   suspend fun updateTarget(id: String, timeFrom: Int, timeTo: Int, low: Int, high: Int) {
@@ -401,6 +422,7 @@ class GlyviaRepository(
       audit.insert(AuditEntity(UUID.randomUUID().toString(), createdAt = now, entityType = "targets", entityId = id, action = "edit", details = "from=$timeFrom to=$timeTo low=$low high=$high"))
       enqueue(CloudTable.TARGETS, id, now)
     }
+    onOutboxChanged()
   }
 }
 

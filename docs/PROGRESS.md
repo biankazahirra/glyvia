@@ -1,7 +1,7 @@
 # Progress
-Current phase: P2 (offline build done; awaiting Owner UI approval on phone)
-Done: Room v1 schema + exported schema + seeds; Plus Jakarta Sans + dark theme; Connect meter/GATT debug; Home; Log insulin with presets, duplicate confirm, edit/void audit; carbs/ketone/note/HbA1c; low glucose 15g flow + 15 min notification timer; glucose/basal reminders; History chart/stats/time-of-day, editable targets, CSV/PDF export.
-Verified: unit tests (37) and debug APK build pass. No phone or emulator attached, so no screenshots or on-device UI check.
-Unverified: UI on phone at 100%/200% font and dark theme, low flow timer notification on hardware, reminders on hardware, Owner UI approval; all P1 real-meter checks remain UNVERIFIED.
-Open issues: P1 gate still pending; Contact Viewer uses SMS chooser placeholder until sharing phase; notice P0/P1 metering checks need Owner with phone + meter.
-Decisions: Room 2.8.5 + KSP 2.3.16; Vico 3.0.3; ReminderScheduler uses AlarmManager + SharedPreferences; manual readings/doses/events support edit + audit and void only, meter readings remain immutable.
+Current phase: P3 (cloud schema, RLS tests, email auth, outbox upload, restore implemented; P4 not started)
+Done: P2 offline app; P3 Supabase migration for 8 tables with explicit grants + RLS tests for owner/viewer/revoked/stranger (52/52 local Postgres 17.6); email auth with Android Keystore session; Room v2 outbox + WorkManager upload with retry; restore on reinstall; Cloud screen.
+Verified: unit tests (69) and debug APK build pass; RLS SQL tests 52/52 pass on local Postgres 17.6. Lint still reports pre-existing BLE MissingPermission errors outside P3 files.
+Unverified: live Supabase auth/upload/restore not run (no project URL/publishable key in local.properties); no phone or emulator attached, so P3 Cloud UI and offline-reconnect upload are unverified.
+Open issues: apply migration to Supabase and add SUPABASE_URL + SUPABASE_PUBLISHABLE_KEY to local.properties to run P3 cloud gate; P1/P2 gates still pending.
+Decisions: test-only org.json dependency; publishable keys from env/local.properties only; tokens encrypted with Android Keystore; meter readings sync insert-only with ignore-duplicates; fresh-install restore replaces local seeds with cloud data.

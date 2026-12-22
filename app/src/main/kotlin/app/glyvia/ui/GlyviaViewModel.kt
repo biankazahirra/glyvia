@@ -13,6 +13,11 @@ import app.glyvia.GlyviaApp
 import app.glyvia.ble.GattServiceScanner
 import app.glyvia.ble.MeterAssociation
 import app.glyvia.ble.MeterSyncManager
+import app.glyvia.cloud.CloudAuthException
+import app.glyvia.cloud.CloudNetworkException
+import app.glyvia.cloud.CloudRestException
+import app.glyvia.cloud.SignUpOutcome
+import app.glyvia.cloud.UploadResult
 import app.glyvia.data.EventEntity
 import app.glyvia.data.GlyviaRepository
 import app.glyvia.data.MeterSyncStateEntity
@@ -38,6 +43,17 @@ data class LowFlowState(
   val recheckAt: Long,
 )
 
+data class CloudUiState(
+  val configured: Boolean = false,
+  val email: String? = null,
+  val busy: Boolean = false,
+  val message: String? = null,
+  val error: String? = null,
+  val pendingCount: Int = 0,
+  val lastSyncAt: Long? = null,
+  val lastError: String? = null,
+)
+
 data class GlyviaUiState(
   val entries: List<GlucoseEntry> = emptyList(),
   val pens: List<PenEntity> = emptyList(),
@@ -53,6 +69,7 @@ data class GlyviaUiState(
   val meterStatus: String? = null,
   val lowFlow: LowFlowState? = null,
   val reminders: ReminderSettings = ReminderSettings(),
+  val cloud: CloudUiState = CloudUiState(),
   val ready: Boolean = false,
 ) {
   val latestEntry: GlucoseEntry?
@@ -76,6 +93,11 @@ data class GlyviaUiState(
 class GlyviaViewModel(application: Application) : AndroidViewModel(application) {
   private val app = application as GlyviaApp
   private val repository: GlyviaRepository = app.container.repository
+  private val cloudAuth = app.container.cloudAuth
+  private val cloudConfig = app.container.cloudConfig
+  private val cloudSyncManager = app.container.cloudSyncManager
+  private val cloudStatusStore = app.container.cloudStatusStore
+  private val cloudSessionStore = app.container.cloudSessionStore
   private val association = MeterAssociation(application)
   private val scanner = GattServiceScanner(application)
   private var dismissedLowIds = mutableSetOf<String>()
@@ -116,6 +138,162 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
         uiState = uiState.copy(syncState = state)
       }
     }
+    viewModelScope.launch {
+      repository.observeOutboxCount().collect { count ->
+        uiState = uiState.copy(
+          cloud = uiState.cloud.copy(
+            pendingCount = count,
+            lastSyncAt = cloudStatusStore.lastSyncAt,
+            lastError = cloudStatusStore.lastError,
+          ),
+        )
+      }
+    }
+    refreshCloudState()
+  }
+
+  fun refreshCloudState() {
+    viewModelScope.launch {
+      val session = withContext(Dispatchers.IO) { cloudSessionStore.load() }
+      uiState = uiState.copy(
+        cloud = uiState.cloud.copy(
+          configured = cloudConfig.isConfigured,
+          email = session?.email,
+          lastSyncAt = cloudStatusStore.lastSyncAt,
+          lastError = cloudStatusStore.lastError,
+        ),
+      )
+    }
+  }
+
+  fun cloudSignIn(email: String, password: String) {
+    if (uiState.cloud.busy) return
+    uiState = uiState.copy(cloud = uiState.cloud.copy(busy = true, message = null, error = null))
+    viewModelScope.launch {
+      try {
+        val session = withContext(Dispatchers.IO) { cloudAuth.signIn(email, password) }
+        uiState = uiState.copy(cloud = uiState.cloud.copy(email = session.email))
+        val result = withContext(Dispatchers.IO) { cloudSyncManager.reconcileAfterSignIn() }
+        finishCloudSync(result, "Signed in.")
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        failCloud(e)
+      }
+    }
+  }
+
+  fun cloudSignUp(email: String, password: String) {
+    if (uiState.cloud.busy) return
+    uiState = uiState.copy(cloud = uiState.cloud.copy(busy = true, message = null, error = null))
+    viewModelScope.launch {
+      try {
+        val outcome = withContext(Dispatchers.IO) { cloudAuth.signUp(email, password) }
+        when (outcome) {
+          is SignUpOutcome.ConfirmationRequired -> {
+            uiState = uiState.copy(
+              cloud = uiState.cloud.copy(
+                busy = false,
+                message = "Check your email to confirm the account, then sign in.",
+              ),
+            )
+          }
+          is SignUpOutcome.SignedIn -> {
+            uiState = uiState.copy(cloud = uiState.cloud.copy(email = outcome.session.email))
+            val result = withContext(Dispatchers.IO) { cloudSyncManager.reconcileAfterSignIn() }
+            finishCloudSync(result, "Account created.")
+          }
+        }
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        failCloud(e)
+      }
+    }
+  }
+
+  fun cloudSignOut() {
+    if (uiState.cloud.busy) return
+    uiState = uiState.copy(cloud = uiState.cloud.copy(busy = true, message = null, error = null))
+    viewModelScope.launch {
+      try {
+        withContext(Dispatchers.IO) { cloudAuth.signOut() }
+        uiState = uiState.copy(
+          cloud = uiState.cloud.copy(
+            busy = false,
+            email = null,
+            message = "Signed out. Local data stays on this phone.",
+            error = null,
+          ),
+        )
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        failCloud(e)
+      }
+    }
+  }
+
+  fun cloudSyncNow() {
+    if (uiState.cloud.busy) return
+    uiState = uiState.copy(cloud = uiState.cloud.copy(busy = true, message = null, error = null))
+    viewModelScope.launch {
+      try {
+        val result = withContext(Dispatchers.IO) { cloudSyncManager.reconcileAfterSignIn() }
+        finishCloudSync(result, "Sync complete.")
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        failCloud(e)
+      }
+    }
+  }
+
+  private fun finishCloudSync(result: UploadResult, successMessage: String) {
+    val now = System.currentTimeMillis()
+    when (result) {
+      is UploadResult.Success -> {
+        cloudStatusStore.recordSuccess(now)
+        val message = if (result.uploaded > 0) {
+          "$successMessage Uploaded ${result.uploaded} ${if (result.uploaded == 1) "item" else "items"}."
+        } else {
+          successMessage
+        }
+        uiState = uiState.copy(
+          cloud = uiState.cloud.copy(
+            busy = false,
+            message = message,
+            error = null,
+            lastSyncAt = now,
+            lastError = null,
+          ),
+        )
+      }
+      UploadResult.SignedOut -> {
+        uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in to sync."))
+      }
+      is UploadResult.Failed -> {
+        cloudStatusStore.recordError(result.message)
+        uiState = uiState.copy(
+          cloud = uiState.cloud.copy(
+            busy = false,
+            message = null,
+            error = result.message,
+            lastError = result.message,
+          ),
+        )
+      }
+    }
+  }
+
+  private fun failCloud(error: Exception) {
+    val message = when (error) {
+      is CloudAuthException, is CloudNetworkException, is CloudRestException -> error.message ?: "Cloud request failed"
+      else -> "Cloud request failed"
+    }
+    uiState = uiState.copy(
+      cloud = uiState.cloud.copy(
+        busy = false,
+        message = null,
+        error = message,
+      ),
+    )
   }
 
   fun refreshMeterState() {

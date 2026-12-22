@@ -22,7 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import app.glyvia.domain.EventType
 
 private enum class MainTab(val label: String) { HOME("Home"), INSULIN("Insulin"), CONTEXT("Context"), HISTORY("History") }
-private enum class SubScreen { CONNECT, REMINDERS }
+private enum class SubScreen { CONNECT, REMINDERS, CLOUD }
 
 @Composable
 fun GlyviaAppUi(
@@ -88,6 +88,20 @@ fun GlyviaAppUi(
       }
       return
     }
+    SubScreen.CLOUD -> {
+      Surface(modifier = Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
+        CloudScreen(
+          state = state.cloud,
+          onBack = { subScreen = null },
+          onSignIn = { email, password -> viewModel.cloudSignIn(email, password) },
+          onSignUp = { email, password -> viewModel.cloudSignUp(email, password) },
+          onSignOut = { viewModel.cloudSignOut() },
+          onSyncNow = { viewModel.cloudSyncNow() },
+          onRefresh = { viewModel.refreshCloudState() },
+        )
+      }
+      return
+    }
     null -> Unit
   }
 
@@ -128,6 +142,7 @@ fun GlyviaAppUi(
           state = state,
           onConnectMeter = { subScreen = SubScreen.CONNECT },
           onReminders = { subScreen = SubScreen.REMINDERS },
+          onCloud = { subScreen = SubScreen.CLOUD },
           onLogInsulin = { tab = MainTab.INSULIN },
           onAddContext = { tab = MainTab.CONTEXT },
           onReopenLowFlow = { viewModel.reopenLowFlow() },

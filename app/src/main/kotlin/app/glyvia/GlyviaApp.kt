@@ -53,6 +53,9 @@ class GlyviaApp : Application() {
           }
         }
       }
+      if (container.cloudConfig.isConfigured && container.cloudSessionStore.load() != null) {
+        CloudSyncScheduler.scheduleUpload(this@GlyviaApp)
+      }
     }
   }
 

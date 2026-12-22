@@ -2,6 +2,8 @@ package app.glyvia.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,11 +45,13 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
   state: GlyviaUiState,
   onConnectMeter: () -> Unit,
   onReminders: () -> Unit,
+  onCloud: () -> Unit,
   onLogInsulin: () -> Unit,
   onAddContext: () -> Unit,
   onReopenLowFlow: () -> Unit,
@@ -74,9 +78,10 @@ fun HomeScreen(
         style = MaterialTheme.typography.headlineMedium,
         fontWeight = FontWeight.ExtraBold,
       )
-      Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = onReminders, modifier = Modifier.heightIn(min = 52.dp)) { Text("Reminders") }
         TextButton(onClick = onConnectMeter, modifier = Modifier.heightIn(min = 52.dp)) { Text("Meter") }
+        TextButton(onClick = onCloud, modifier = Modifier.heightIn(min = 52.dp)) { Text("Cloud") }
       }
       if (!state.paired) {
         Text(
