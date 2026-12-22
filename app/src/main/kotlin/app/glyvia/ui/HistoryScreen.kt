@@ -3,6 +3,7 @@ package app.glyvia.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,7 +21,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,7 +28,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -41,16 +46,6 @@ import app.glyvia.domain.eventType
 import app.glyvia.domain.formatTimeRange
 import app.glyvia.domain.toKind
 import app.glyvia.ui.theme.LocalGlyviaTokens
-import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
-import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
-import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
-import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
-import com.patrykandpatrick.vico.compose.cartesian.data.lineSeries
-import com.patrykandpatrick.vico.compose.cartesian.layer.LineCartesianLayer
-import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLine
-import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
-import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
-import com.patrykandpatrick.vico.compose.common.Fill
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -375,37 +370,62 @@ private fun StatBlock(label: String, value: String, modifier: Modifier = Modifie
   }
 }
 
-@Composable
-private fun GlucoseLineChart(entries: List<GlucoseEntry>, lineColor: androidx.compose.ui.graphics.Color) {
-  val modelProducer = remember { CartesianChartModelProducer() }
-  LaunchedEffect(entries) {
-    val start = entries.first().measuredAt
-    val x = entries.map { (it.measuredAt - start) / 3_600_000.0 }
-    val y = entries.mapNotNull { it.mgDl }
-    if (x.size >= 2 && x.size == y.size) {
-      modelProducer.runTransaction {
-        lineSeries {
-          series(x = x, y = y)
-        }
-      }
+internal fun normalizeChartPoints(points: List<Pair<Long, Int>>): List<Pair<Float, Float>> {
+  if (points.isEmpty()) return emptyList()
+  val sorted = points.sortedBy { it.first }
+  val minTime = sorted.first().first
+  val timeSpan = sorted.last().first - minTime
+  return sorted.mapIndexed { index, (time, value) ->
+    val x = if (timeSpan > 0) {
+      (time - minTime).toFloat() / timeSpan
+    } else {
+      index.toFloat() / (sorted.size - 1).coerceAtLeast(1)
     }
+    x to value.toFloat()
   }
-  val chart = rememberCartesianChart(
-    rememberLineCartesianLayer(
-      lineProvider = LineCartesianLayer.LineProvider.series(
-        LineCartesianLayer.rememberLine(
-          fill = LineCartesianLayer.LineFill.single(Fill(lineColor)),
-        ),
-      ),
-    ),
-    startAxis = VerticalAxis.rememberStart(),
-    bottomAxis = HorizontalAxis.rememberBottom(),
-  )
-  CartesianChartHost(
-    chart = chart,
-    modelProducer = modelProducer,
-    modifier = Modifier.fillMaxWidth().height(220.dp),
-  )
+}
+
+@Composable
+private fun GlucoseLineChart(entries: List<GlucoseEntry>, lineColor: Color) {
+  val points = remember(entries) {
+    normalizeChartPoints(entries.mapNotNull { entry -> entry.mgDl?.let { entry.measuredAt to it } })
+  }
+  val axisColor = MaterialTheme.colorScheme.outlineVariant
+  val minY = points.minOfOrNull { it.second } ?: 0f
+  val maxY = points.maxOfOrNull { it.second } ?: 1f
+  val spanY = (maxY - minY).coerceAtLeast(1f)
+  val captionColor = MaterialTheme.colorScheme.onSurfaceVariant
+  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Canvas(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(220.dp)
+        .semantics { contentDescription = "Glucose chart with ${points.size} readings" },
+    ) {
+      val left = 8.dp.toPx()
+      val right = size.width - 8.dp.toPx()
+      val top = 12.dp.toPx()
+      val bottom = size.height - 12.dp.toPx()
+      val width = (right - left).coerceAtLeast(1f)
+      val height = (bottom - top).coerceAtLeast(1f)
+      fun position(point: Pair<Float, Float>) = Offset(
+        x = left + point.first.coerceIn(0f, 1f) * width,
+        y = bottom - ((point.second - minY) / spanY).coerceIn(0f, 1f) * height,
+      )
+
+      drawLine(axisColor, Offset(left, bottom), Offset(right, bottom), strokeWidth = 1.dp.toPx())
+      val drawPoints = points.map(::position)
+      drawPoints.zipWithNext { start, end ->
+        drawLine(lineColor, start, end, strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+      }
+      drawPoints.forEach { drawCircle(lineColor, radius = 4.dp.toPx(), center = it) }
+    }
+    Text(
+      text = "${minY.toInt()}\u2013${maxY.toInt()} mg/dL",
+      style = MaterialTheme.typography.bodySmall,
+      color = captionColor,
+    )
+  }
 }
 
 @Composable
