@@ -23,8 +23,14 @@ interface MeterReadingDao {
   @Query("SELECT COUNT(*) FROM meter_readings")
   suspend fun count(): Int
 
+  @Query("SELECT * FROM meter_readings WHERE id = :id")
+  suspend fun getById(id: String): MeterReadingEntity?
+
   @Insert(onConflict = OnConflictStrategy.IGNORE)
   suspend fun insertAll(readings: List<MeterReadingEntity>): List<Long>
+
+  @Query("UPDATE meter_readings SET synced_at = :syncedAt WHERE id = :id")
+  suspend fun markSynced(id: String, syncedAt: Long): Int
 }
 
 @Dao
@@ -143,6 +149,9 @@ interface TargetDao {
   @Query("SELECT * FROM targets ORDER BY time_from")
   suspend fun getAll(): List<TargetEntity>
 
+  @Query("SELECT * FROM targets WHERE id = :id")
+  suspend fun getById(id: String): TargetEntity?
+
   @Query("SELECT COUNT(*) FROM targets")
   suspend fun count(): Int
 
@@ -185,6 +194,9 @@ interface OutboxDao {
   @Query("SELECT * FROM outbox ORDER BY queued_at, entity_type, entity_id LIMIT :limit")
   suspend fun next(limit: Int): List<OutboxEntity>
 
+  @Query("SELECT * FROM outbox WHERE entity_type = :entityType ORDER BY queued_at, entity_id LIMIT :limit")
+  suspend fun pendingByType(entityType: String, limit: Int): List<OutboxEntity>
+
   @Query("DELETE FROM outbox WHERE entity_type = :entityType AND entity_id = :entityId")
   suspend fun remove(entityType: String, entityId: String)
 
@@ -196,6 +208,57 @@ interface OutboxDao {
 
   @Query("SELECT COUNT(*) FROM outbox")
   suspend fun count(): Int
+}
+
+@Dao
+interface CloudRestoreDao {
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertMeterReadings(readings: List<MeterReadingEntity>): List<Long>
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertManualReadings(readings: List<ManualReadingEntity>): List<Long>
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertPens(pens: List<PenEntity>): List<Long>
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertInsulinDoses(doses: List<InsulinDoseEntity>): List<Long>
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertEvents(events: List<EventEntity>): List<Long>
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertTargets(targets: List<TargetEntity>): List<Long>
+
+  @Query("SELECT COUNT(*) FROM meter_readings")
+  suspend fun meterCount(): Int
+
+  @Query("SELECT COUNT(*) FROM manual_readings")
+  suspend fun manualCount(): Int
+
+  @Query("SELECT COUNT(*) FROM insulin_doses")
+  suspend fun doseCount(): Int
+
+  @Query("SELECT COUNT(*) FROM events")
+  suspend fun eventCount(): Int
+
+  @Query("DELETE FROM meter_readings")
+  suspend fun clearMeterReadings()
+
+  @Query("DELETE FROM manual_readings")
+  suspend fun clearManualReadings()
+
+  @Query("DELETE FROM pens")
+  suspend fun clearPens()
+
+  @Query("DELETE FROM insulin_doses")
+  suspend fun clearInsulinDoses()
+
+  @Query("DELETE FROM events")
+  suspend fun clearEvents()
+
+  @Query("DELETE FROM targets")
+  suspend fun clearTargets()
 }
 
 

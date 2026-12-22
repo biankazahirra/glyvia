@@ -1,0 +1,137 @@
+package app.glyvia.cloud
+
+import app.glyvia.data.EventEntity
+import app.glyvia.data.InsulinDoseEntity
+import app.glyvia.data.ManualReadingEntity
+import app.glyvia.data.MeterReadingEntity
+import app.glyvia.data.OutboxEntity
+import app.glyvia.data.PenEntity
+import app.glyvia.data.TargetEntity
+import org.json.JSONException
+import org.json.JSONObject
+
+data class CloudSnapshot(
+  val meterReadings: List<MeterReadingEntity> = emptyList(),
+  val manualReadings: List<ManualReadingEntity> = emptyList(),
+  val pens: List<PenEntity> = emptyList(),
+  val insulinDoses: List<InsulinDoseEntity> = emptyList(),
+  val events: List<EventEntity> = emptyList(),
+  val targets: List<TargetEntity> = emptyList(),
+) {
+  fun isEmpty(): Boolean =
+    meterReadings.isEmpty() &&
+      manualReadings.isEmpty() &&
+      pens.isEmpty() &&
+      insulinDoses.isEmpty() &&
+      events.isEmpty() &&
+      targets.isEmpty()
+}
+
+interface CloudStore {
+  suspend fun pendingOutbox(entityType: String, limit: Int): List<OutboxEntity>
+  suspend fun removeOutbox(entityType: String, entityId: String)
+  suspend fun clearOutbox()
+  suspend fun enqueueAllLocal(now: Long)
+  suspend fun isUserDataEmpty(): Boolean
+  suspend fun replaceWith(snapshot: CloudSnapshot)
+  suspend fun merge(snapshot: CloudSnapshot)
+  suspend fun loadRow(table: CloudTable, entityId: String, ownerId: String): JSONObject?
+  suspend fun markMeterSynced(id: String, syncedAt: Long)
+}
+
+sealed interface UploadResult {
+  data class Success(val uploaded: Int) : UploadResult
+  data object SignedOut : UploadResult
+  data class Failed(val message: String, val retryable: Boolean) : UploadResult
+}
+
+class CloudSyncManager(
+  private val store: CloudStore,
+  private val rest: CloudRestClient,
+  private val sessionProvider: suspend () -> CloudSession?,
+  private val clock: () -> Long = System::currentTimeMillis,
+) {
+  suspend fun uploadPending(): UploadResult {
+    val session = try {
+      sessionProvider()
+    } catch (e: CloudNetworkException) {
+      return UploadResult.Failed(e.message ?: "Could not reach cloud", retryable = true)
+    } catch (e: CloudAuthException) {
+      return UploadResult.Failed(e.message ?: "Sign in failed", retryable = false)
+    } ?: return UploadResult.SignedOut
+    return uploadWithSession(session)
+  }
+
+  suspend fun reconcileAfterSignIn(): UploadResult {
+    val session = try {
+      sessionProvider()
+    } catch (e: CloudNetworkException) {
+      return UploadResult.Failed(e.message ?: "Could not reach cloud", retryable = true)
+    } catch (e: CloudAuthException) {
+      return UploadResult.Failed(e.message ?: "Sign in failed", retryable = false)
+    } ?: return UploadResult.SignedOut
+    return try {
+      val snapshot = fetchSnapshot(session.accessToken)
+      if (store.isUserDataEmpty() && !snapshot.isEmpty()) {
+        store.replaceWith(snapshot)
+        store.clearOutbox()
+        UploadResult.Success(0)
+      } else {
+        store.merge(snapshot)
+        store.enqueueAllLocal(clock())
+        uploadWithSession(session)
+      }
+    } catch (e: CloudRestException) {
+      UploadResult.Failed(e.message ?: "Cloud request failed", retryable = e.statusCode >= 500 || e.statusCode == 408 || e.statusCode == 429)
+    } catch (e: CloudNetworkException) {
+      UploadResult.Failed(e.message ?: "Could not reach cloud", retryable = true)
+    } catch (e: CloudAuthException) {
+      UploadResult.Failed(e.message ?: "Sign in failed", retryable = false)
+    } catch (_: JSONException) {
+      UploadResult.Failed("Unexpected cloud response", retryable = false)
+    }
+  }
+
+  private suspend fun uploadWithSession(session: CloudSession): UploadResult {
+    var uploaded = 0
+    return try {
+      for (table in CloudTable.entries.sortedBy { it.uploadOrder }) {
+        while (true) {
+          val items = store.pendingOutbox(table.tableName, BATCH_SIZE)
+          if (items.isEmpty()) break
+          val rows = items.mapNotNull { item -> store.loadRow(table, item.entityId, session.userId) }
+          if (rows.isNotEmpty()) rest.upsert(table, rows, session.accessToken)
+          val now = clock()
+          items.forEach { item ->
+            store.removeOutbox(item.entityType, item.entityId)
+            if (table == CloudTable.METER_READINGS) store.markMeterSynced(item.entityId, now)
+          }
+          uploaded += rows.size
+        }
+      }
+      UploadResult.Success(uploaded)
+    } catch (e: CloudRestException) {
+      UploadResult.Failed(
+        e.message ?: "Cloud request failed",
+        retryable = e.statusCode >= 500 || e.statusCode == 408 || e.statusCode == 429,
+      )
+    } catch (e: CloudNetworkException) {
+      UploadResult.Failed(e.message ?: "Could not reach cloud", retryable = true)
+    } catch (e: CloudAuthException) {
+      UploadResult.Failed(e.message ?: "Sign in failed", retryable = false)
+    }
+  }
+
+  private suspend fun fetchSnapshot(accessToken: String): CloudSnapshot = CloudSnapshot(
+    meterReadings = rest.fetch(CloudTable.METER_READINGS, accessToken).map(CloudWire::meterReadingFromJson),
+    manualReadings = rest.fetch(CloudTable.MANUAL_READINGS, accessToken).map(CloudWire::manualReadingFromJson),
+    pens = rest.fetch(CloudTable.PENS, accessToken).map(CloudWire::penFromJson),
+    insulinDoses = rest.fetch(CloudTable.INSULIN_DOSES, accessToken).map(CloudWire::insulinDoseFromJson),
+    events = rest.fetch(CloudTable.EVENTS, accessToken).map(CloudWire::eventFromJson),
+    targets = rest.fetch(CloudTable.TARGETS, accessToken).map(CloudWire::targetFromJson),
+  )
+
+  private companion object {
+    const val BATCH_SIZE = 100
+  }
+}

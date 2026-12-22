@@ -2,6 +2,15 @@ package app.glyvia
 
 import android.app.Application
 import app.glyvia.ble.MeterAssociation
+import app.glyvia.cloud.CloudAuthClient
+import app.glyvia.cloud.CloudConfig
+import app.glyvia.cloud.CloudRestClient
+import app.glyvia.cloud.CloudStatusStore
+import app.glyvia.cloud.CloudSyncManager
+import app.glyvia.cloud.CloudSyncScheduler
+import app.glyvia.cloud.EncryptedSessionStore
+import app.glyvia.cloud.RoomCloudStore
+import app.glyvia.cloud.UrlConnectionCloudHttp
 import app.glyvia.data.DebugReadingStore
 import app.glyvia.data.GlyviaDatabase
 import app.glyvia.data.GlyviaRepository
@@ -55,5 +64,16 @@ class GlyviaApp : Application() {
 
 class AppContainer(app: Application) {
   val database: GlyviaDatabase = GlyviaDatabase.get(app)
-  val repository: GlyviaRepository = GlyviaRepository(database)
+  val repository: GlyviaRepository = GlyviaRepository(database) { CloudSyncScheduler.scheduleUpload(app) }
+  val cloudConfig: CloudConfig = CloudConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+  val cloudHttp = UrlConnectionCloudHttp()
+  val cloudSessionStore = EncryptedSessionStore(app)
+  val cloudAuth = CloudAuthClient(cloudConfig, cloudHttp, cloudSessionStore)
+  val cloudRest = CloudRestClient(cloudConfig, cloudHttp)
+  val cloudStatusStore = CloudStatusStore(app)
+  val cloudSyncManager: CloudSyncManager = CloudSyncManager(
+    store = RoomCloudStore(database, repository),
+    rest = cloudRest,
+    sessionProvider = { cloudAuth.ensureFreshSession() },
+  )
 }

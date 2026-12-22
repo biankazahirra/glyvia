@@ -32,6 +32,7 @@ abstract class GlyviaDatabase : RoomDatabase() {
   abstract fun auditDao(): AuditDao
   abstract fun syncStateDao(): SyncStateDao
   abstract fun outboxDao(): OutboxDao
+  abstract fun cloudRestoreDao(): CloudRestoreDao
 
   companion object {
     private val MIGRATION_1_2 = object : Migration(1, 2) {
