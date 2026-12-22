@@ -8,7 +8,7 @@ import org.json.JSONObject
 class RoomCloudStore(
   private val db: GlyviaDatabase,
   private val repository: GlyviaRepository,
-) : CloudStore {
+) : CloudStore, ViewerCache {
   private val outbox = db.outboxDao()
   private val restore = db.cloudRestoreDao()
 
@@ -85,5 +85,14 @@ class RoomCloudStore(
 
   override suspend fun markMeterSynced(id: String, syncedAt: Long) {
     db.meterReadingDao().markSynced(id, syncedAt)
+  }
+
+  override suspend fun cache(snapshot: CloudSnapshot) {
+    replaceWith(snapshot)
+  }
+
+  override suspend fun clearCache() {
+    replaceWith(CloudSnapshot())
+    clearOutbox()
   }
 }

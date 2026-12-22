@@ -12,6 +12,7 @@ class CloudSyncWorker(
   override suspend fun doWork(): Result {
     val container = GlyviaApp.from(applicationContext).container
     if (!container.cloudConfig.isConfigured) return Result.success()
+    if (container.sharingStore.viewerOwnerId() != null) return Result.success()
     return when (val result = container.cloudSyncManager.uploadPending()) {
       is UploadResult.Success -> {
         container.cloudStatusStore.recordSuccess(System.currentTimeMillis())

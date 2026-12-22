@@ -18,13 +18,15 @@ data class CloudSnapshot(
   val events: List<EventEntity> = emptyList(),
   val targets: List<TargetEntity> = emptyList(),
 ) {
-  fun isEmpty(): Boolean =
-    meterReadings.isEmpty() &&
-      manualReadings.isEmpty() &&
-      pens.isEmpty() &&
-      insulinDoses.isEmpty() &&
-      events.isEmpty() &&
-      targets.isEmpty()
+  fun isEmpty(): Boolean = itemCount() == 0
+
+  fun itemCount(): Int =
+    meterReadings.size +
+      manualReadings.size +
+      pens.size +
+      insulinDoses.size +
+      events.size +
+      targets.size
 }
 
 interface CloudStore {
@@ -71,7 +73,7 @@ class CloudSyncManager(
       return UploadResult.Failed(e.message ?: "Sign in failed", retryable = e.isRetryable())
     } ?: return UploadResult.SignedOut
     return try {
-      val snapshot = fetchSnapshot(session.accessToken)
+      val snapshot = rest.fetchSnapshot(session.accessToken)
       if (store.isUserDataEmpty() && !snapshot.isEmpty()) {
         store.replaceWith(snapshot)
         store.clearOutbox()
@@ -136,16 +138,16 @@ class CloudSyncManager(
   private fun CloudAuthException.isRetryable(): Boolean =
     statusCode == null || statusCode >= 500 || statusCode == 408 || statusCode == 429
 
-  private suspend fun fetchSnapshot(accessToken: String): CloudSnapshot = CloudSnapshot(
-    meterReadings = rest.fetch(CloudTable.METER_READINGS, accessToken).map(CloudWire::meterReadingFromJson),
-    manualReadings = rest.fetch(CloudTable.MANUAL_READINGS, accessToken).map(CloudWire::manualReadingFromJson),
-    pens = rest.fetch(CloudTable.PENS, accessToken).map(CloudWire::penFromJson),
-    insulinDoses = rest.fetch(CloudTable.INSULIN_DOSES, accessToken).map(CloudWire::insulinDoseFromJson),
-    events = rest.fetch(CloudTable.EVENTS, accessToken).map(CloudWire::eventFromJson),
-    targets = rest.fetch(CloudTable.TARGETS, accessToken).map(CloudWire::targetFromJson),
-  )
-
   private companion object {
     const val BATCH_SIZE = 100
   }
 }
+
+internal suspend fun CloudRestClient.fetchSnapshot(accessToken: String): CloudSnapshot = CloudSnapshot(
+  meterReadings = fetch(CloudTable.METER_READINGS, accessToken).map(CloudWire::meterReadingFromJson),
+  manualReadings = fetch(CloudTable.MANUAL_READINGS, accessToken).map(CloudWire::manualReadingFromJson),
+  pens = fetch(CloudTable.PENS, accessToken).map(CloudWire::penFromJson),
+  insulinDoses = fetch(CloudTable.INSULIN_DOSES, accessToken).map(CloudWire::insulinDoseFromJson),
+  events = fetch(CloudTable.EVENTS, accessToken).map(CloudWire::eventFromJson),
+  targets = fetch(CloudTable.TARGETS, accessToken).map(CloudWire::targetFromJson),
+)

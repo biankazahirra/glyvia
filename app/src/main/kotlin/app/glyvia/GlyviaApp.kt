@@ -5,12 +5,15 @@ import app.glyvia.ble.MeterAssociation
 import app.glyvia.cloud.CloudAuthClient
 import app.glyvia.cloud.CloudConfig
 import app.glyvia.cloud.CloudRestClient
+import app.glyvia.cloud.CloudSharingClient
 import app.glyvia.cloud.CloudStatusStore
 import app.glyvia.cloud.CloudSyncManager
 import app.glyvia.cloud.CloudSyncScheduler
 import app.glyvia.cloud.EncryptedSessionStore
 import app.glyvia.cloud.RoomCloudStore
+import app.glyvia.cloud.SharingStore
 import app.glyvia.cloud.UrlConnectionCloudHttp
+import app.glyvia.cloud.ViewerSyncManager
 import app.glyvia.data.DebugReadingStore
 import app.glyvia.data.GlyviaDatabase
 import app.glyvia.data.GlyviaRepository
@@ -35,25 +38,31 @@ class GlyviaApp : Application() {
 
   private fun AppContainer.start() {
     appScope.launch {
-      repository.ensureSeeded()
-      val legacy = DebugReadingStore(this@GlyviaApp)
-      if (database.syncStateDao().get() == null) {
-        val old = legacy.readings()
-        if (old.isNotEmpty()) {
-          repository.importLegacyReadings(old)
-          old.maxOfOrNull { it.sequence }?.let { max ->
-            database.syncStateDao().save(
-              app.glyvia.data.MeterSyncStateEntity(
-                id = 1,
-                lastSerial = legacy.lastSerial(),
-                lastSequence = max,
-                lastSyncAt = legacy.lastSyncAt(),
-              ),
-            )
+      if (sharingStore.viewerOwnerId() == null) {
+        repository.ensureSeeded()
+        val legacy = DebugReadingStore(this@GlyviaApp)
+        if (database.syncStateDao().get() == null) {
+          val old = legacy.readings()
+          if (old.isNotEmpty()) {
+            repository.importLegacyReadings(old)
+            old.maxOfOrNull { it.sequence }?.let { max ->
+              database.syncStateDao().save(
+                app.glyvia.data.MeterSyncStateEntity(
+                  id = 1,
+                  lastSerial = legacy.lastSerial(),
+                  lastSequence = max,
+                  lastSyncAt = legacy.lastSyncAt(),
+                ),
+              )
+            }
           }
         }
       }
-      if (container.cloudConfig.isConfigured && container.cloudSessionStore.load() != null) {
+      if (
+        container.cloudConfig.isConfigured &&
+        container.cloudSessionStore.load() != null &&
+        container.sharingStore.viewerOwnerId() == null
+      ) {
         CloudSyncScheduler.scheduleUpload(this@GlyviaApp)
       }
     }
@@ -73,10 +82,19 @@ class AppContainer(app: Application) {
   val cloudSessionStore = EncryptedSessionStore(app)
   val cloudAuth = CloudAuthClient(cloudConfig, cloudHttp, cloudSessionStore)
   val cloudRest = CloudRestClient(cloudConfig, cloudHttp)
+  val cloudSharing = CloudSharingClient(cloudConfig, cloudHttp)
   val cloudStatusStore = CloudStatusStore(app)
+  val sharingStore = SharingStore(app)
+  private val cloudStore = RoomCloudStore(database, repository)
   val cloudSyncManager: CloudSyncManager = CloudSyncManager(
-    store = RoomCloudStore(database, repository),
+    store = cloudStore,
     rest = cloudRest,
+    sessionProvider = { cloudAuth.ensureFreshSession() },
+  )
+  val viewerSyncManager: ViewerSyncManager = ViewerSyncManager(
+    rest = cloudRest,
+    sharing = cloudSharing,
+    cache = cloudStore,
     sessionProvider = { cloudAuth.ensureFreshSession() },
   )
 }
