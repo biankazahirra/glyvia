@@ -1,0 +1,88 @@
+package app.glyvia
+
+import android.bluetooth.BluetoothDevice
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.companion.CompanionDeviceManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import app.glyvia.ble.MeterAssociation
+import app.glyvia.ui.MeterDebugScreen
+import app.glyvia.ui.MeterDebugViewModel
+import app.glyvia.ui.theme.GlyviaTheme
+
+class MainActivity : ComponentActivity() {
+  private val viewModel: MeterDebugViewModel by viewModels { MeterDebugViewModel.factory(application) }
+  private val association by lazy { MeterAssociation(this) }
+  private var associationHandled = false
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    enableEdgeToEdge()
+    setContent {
+      GlyviaTheme {
+        MeterDebugScreen(viewModel = viewModel, onPair = ::requestAssociation)
+      }
+    }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    viewModel.refresh()
+  }
+
+  private fun requestAssociation() {
+    associationHandled = false
+    association.startAssociation(
+      activity = this,
+      onPending = { intentSender ->
+        try {
+          startIntentSenderForResult(intentSender, REQUEST_ASSOCIATE, null, 0, 0, 0)
+        } catch (_: Exception) {
+          viewModel.onAssociationFailed("Could not open device picker")
+        }
+      },
+      onFailure = { message -> viewModel.onAssociationFailed(message) },
+      onCreated = { mac, id -> handleAssociated(mac, id) },
+    )
+  }
+
+  private fun handleAssociated(mac: String?, id: Int?) {
+    if (mac.isNullOrBlank()) return
+    association.saveAssociation(mac, id)
+    association.ensureObserving()
+    if (!associationHandled) {
+      associationHandled = true
+      viewModel.onDeviceAssociated()
+    }
+  }
+
+  @Deprecated("Deprecated in Java")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode != REQUEST_ASSOCIATE) return
+    if (resultCode != RESULT_OK) {
+      viewModel.onAssociationFailed("Pairing cancelled")
+      return
+    }
+    val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= 33) {
+      data?.getParcelableExtra(CompanionDeviceManager.EXTRA_DEVICE, BluetoothDevice::class.java)
+    } else {
+      @Suppress("DEPRECATION")
+      data?.getParcelableExtra(CompanionDeviceManager.EXTRA_DEVICE)
+    }
+    if (device == null) {
+      viewModel.onAssociationFailed("No meter selected")
+      return
+    }
+    val id = association.findAssociationId(device.address) ?: association.associationId()
+    handleAssociated(device.address, id)
+  }
+
+  private companion object {
+    const val REQUEST_ASSOCIATE = 41
+  }
+}
