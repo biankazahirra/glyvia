@@ -1,0 +1,272 @@
+package app.glyvia.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import app.glyvia.ble.ReadingStatus
+import app.glyvia.domain.DosePurpose
+import app.glyvia.domain.GlucoseEntry
+import app.glyvia.domain.PenKind
+import app.glyvia.domain.TargetSlot
+import app.glyvia.domain.formatTimeRange
+import app.glyvia.ui.theme.LocalGlyviaTokens
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
+private val dateTimeFormat = DateTimeFormatter.ofPattern("MMM d, HH:mm")
+
+fun formatClock(epochMillis: Long): String =
+  Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalTime().format(timeFormat)
+
+fun formatDateTime(epochMillis: Long): String =
+  Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(dateTimeFormat)
+
+fun formatAge(epochMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+  val seconds = ((nowMillis - epochMillis).coerceAtLeast(0L)) / 1000
+  return when {
+    seconds < 60 -> "just now"
+    seconds < 3600 -> "${seconds / 60} min ago"
+    seconds < 86_400 -> "${seconds / 3600} h ago"
+    seconds < 172_800 -> "yesterday"
+    else -> "${seconds / 86_400} d ago"
+  }
+}
+
+fun GlucoseEntry.valueText(): String = displayValue
+
+fun GlucoseEntry.statusLabel(target: TargetSlot? = null): String = when {
+  isLow -> "Low"
+  status == ReadingStatus.HIGH -> "High"
+  status == ReadingStatus.LOW -> "Low"
+  mgDl != null && target != null && mgDl < target.low -> "Below target"
+  mgDl != null && target != null && mgDl > target.high -> "Above target"
+  else -> "In range"
+}
+
+@Composable
+fun GlucoseEntry.color(): Color = when {
+  isLow -> LocalGlyviaTokens.current.low
+  status == ReadingStatus.HIGH -> LocalGlyviaTokens.current.high
+  else -> LocalGlyviaTokens.current.inRange
+}
+
+@Composable
+fun TokenColors() = LocalGlyviaTokens.current
+
+@Composable
+fun GlyviaButton(
+  text: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+  containerColor: Color = MaterialTheme.colorScheme.primary,
+  contentColor: Color = MaterialTheme.colorScheme.onPrimary,
+) {
+  Button(
+    onClick = onClick,
+    enabled = enabled,
+    shape = RoundedCornerShape(50),
+    modifier = modifier.heightIn(min = 52.dp),
+    colors = ButtonDefaults.buttonColors(
+      containerColor = containerColor,
+      contentColor = contentColor,
+    ),
+  ) {
+    Text(text = text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+  }
+}
+
+@Composable
+fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier) {
+  Surface(
+    modifier = modifier,
+    shape = RoundedCornerShape(50),
+    color = color.copy(alpha = 0.16f),
+  ) {
+    Text(
+      text = text,
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+      style = MaterialTheme.typography.labelMedium,
+      color = color,
+      fontWeight = FontWeight.Bold,
+    )
+  }
+}
+
+@Composable
+fun SectionCard(
+  title: String,
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  Surface(
+    modifier = modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(20.dp),
+    color = MaterialTheme.colorScheme.surfaceVariant,
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      content()
+    }
+  }
+}
+
+@Composable
+fun RangeBar(
+  value: Int,
+  status: ReadingStatus,
+  target: TargetSlot?,
+  modifier: Modifier = Modifier,
+) {
+  val tokens = LocalGlyviaTokens.current
+  val lowTarget = target?.low ?: 80
+  val highTarget = target?.high ?: 180
+  val minScale = (lowTarget - 40).coerceAtLeast(0)
+  val maxScale = (highTarget + 80).coerceAtLeast(highTarget + 40)
+  val span = (maxScale - minScale).coerceAtLeast(1)
+  val marker = ((value.coerceIn(minScale, maxScale) - minScale).toFloat() / span).coerceIn(0f, 1f)
+  val lowFraction = ((lowTarget - minScale).toFloat() / span).coerceIn(0f, 1f)
+  val highFraction = ((highTarget - minScale).toFloat() / span).coerceIn(0f, 1f)
+  val description = "Reading ${if (status == ReadingStatus.OK) "$value mg/dL" else status.name}, target $lowTarget to $highTarget mg/dL"
+
+  Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Canvas(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(28.dp)
+        .semantics { contentDescription = description },
+    ) {
+      val trackHeight = size.height * 0.34f
+      val top = (size.height - trackHeight) / 2f
+      val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+      drawRoundRect(color = Color.White.copy(alpha = 0.28f), topLeft = Offset(0f, top), size = Size(size.width, trackHeight), cornerRadius = radius)
+      drawRoundRect(
+        color = Color.White.copy(alpha = 0.92f),
+        topLeft = Offset(size.width * lowFraction, top),
+        size = Size(size.width * (highFraction - lowFraction), trackHeight),
+        cornerRadius = radius,
+      )
+      val markerX = (size.width * marker).coerceIn(8.dp.toPx(), size.width - 8.dp.toPx())
+      drawCircle(color = Color(0xFF14213D), radius = size.height * 0.38f, center = Offset(markerX, size.height / 2f))
+      drawCircle(color = Color.White, radius = size.height * 0.20f, center = Offset(markerX, size.height / 2f))
+    }
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+      Text(
+        text = "Target $lowTarget–$highTarget mg/dL",
+        style = MaterialTheme.typography.labelMedium,
+        color = Color.White.copy(alpha = 0.92f),
+      )
+      if (target != null) {
+        Text(
+          text = formatTimeRange(target.timeFrom, target.timeTo),
+          style = MaterialTheme.typography.labelMedium,
+          color = Color.White.copy(alpha = 0.92f),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun PenKindLabel(kind: PenKind, modifier: Modifier = Modifier) {
+  val tokens = LocalGlyviaTokens.current
+  val color = if (kind == PenKind.BASAL) tokens.basal else tokens.bolus
+  val label = if (kind == PenKind.BASAL) "Basal" else "Bolus"
+  StatusPill(text = label, color = color, modifier = modifier)
+}
+
+@Composable
+fun DosePurposeLabel(purpose: DosePurpose): String = if (purpose == DosePurpose.BASAL) {
+  "Basal"
+} else {
+  when (purpose) {
+    DosePurpose.MEAL -> "Meal"
+    DosePurpose.CORRECTION -> "Correction"
+    DosePurpose.BOTH -> "Meal + correction"
+    DosePurpose.BASAL -> "Basal"
+  }
+}
+
+@Composable
+fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
+  Surface(
+    modifier = modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(20.dp),
+    color = MaterialTheme.colorScheme.surfaceVariant,
+  ) {
+    Column(
+      modifier = Modifier.padding(20.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Text(text = title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+      Text(text = body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+  }
+}
+
+@Composable
+fun rememberNow(intervalMillis: Long = 15_000L): Long {
+  val now = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(System.currentTimeMillis()) }
+  androidx.compose.runtime.LaunchedEffect(Unit) {
+    while (true) {
+      kotlinx.coroutines.delay(intervalMillis)
+      now.value = System.currentTimeMillis()
+    }
+  }
+  return now.value
+}
+
+@Composable
+fun SpacerHeight(dp: Int) {
+  Spacer(Modifier.height(dp.dp))
+}
+
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ChipFlow(content: @Composable FlowRowScope.() -> Unit) {
+  FlowRow(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+    content = content,
+  )
+}

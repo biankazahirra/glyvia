@@ -1,0 +1,458 @@
+package app.glyvia.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import app.glyvia.domain.EventType
+import app.glyvia.domain.GlucoseEntry
+import app.glyvia.domain.HistoryRules
+import app.glyvia.export.ReportExport
+import app.glyvia.domain.TargetSlot
+import app.glyvia.domain.eventType
+import app.glyvia.domain.formatTimeRange
+import app.glyvia.domain.toKind
+import app.glyvia.ui.theme.LocalGlyviaTokens
+import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
+import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
+import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.lineSeries
+import com.patrykandpatrick.vico.compose.cartesian.layer.LineCartesianLayer
+import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLine
+import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
+import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
+import com.patrykandpatrick.vico.compose.common.Fill
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private enum class HistoryPeriod(val label: String) { DAY("Day"), WEEK("Week"), MONTH("Month") }
+
+@Composable
+fun HistoryScreen(
+  state: GlyviaUiState,
+  onEditTarget: (id: String, timeFrom: Int, timeTo: Int, low: Int, high: Int) -> Unit,
+  onEditManual: (id: String, mgDl: Int, measuredAt: Long) -> Unit,
+  onVoidManual: (id: String) -> Unit,
+) {
+  val tokens = LocalGlyviaTokens.current
+  val now = rememberNow()
+  var period by remember { mutableStateOf(HistoryPeriod.WEEK) }
+  var editingTarget by remember { mutableStateOf<TargetSlot?>(null) }
+  var editingManual by remember { mutableStateOf<GlucoseEntry?>(null) }
+  var voidingManual by remember { mutableStateOf<GlucoseEntry?>(null) }
+  var exportMessage by remember { mutableStateOf<String?>(null) }
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+
+  val zone = ZoneId.systemDefault()
+  val fileStamp = java.time.LocalDate.now().toString()
+  val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+    if (uri != null) {
+      scope.launch {
+        val result = withContext(Dispatchers.IO) {
+          runCatching {
+            val csv = ReportExport.csv(state.entries, state.doses, state.events, state.pens, zone)
+            context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray()) }
+              ?: error("Could not open file")
+          }
+        }
+        exportMessage = result.fold({ "CSV exported." }, { "CSV export failed: ${it.message ?: "unknown error"}" })
+      }
+    }
+  }
+  val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+    if (uri != null) {
+      scope.launch {
+        val result = withContext(Dispatchers.IO) {
+          runCatching {
+            ReportExport.writePdf(
+              context = context,
+              uri = uri,
+              title = "Glyvia report ${period.label} $fileStamp",
+              entries = state.entries,
+              doses = state.doses,
+              events = state.events,
+              pens = state.pens,
+              zone = zone,
+            )
+          }
+        }
+        exportMessage = result.fold({ "PDF exported." }, { "PDF export failed: ${it.message ?: "unknown error"}" })
+      }
+    }
+  }
+  val range = remember(period, now / 60_000) { periodRange(period, now, zone) }
+  val entries = remember(state.entries, range, state.targets) { state.entries.filter { !it.isControl } }
+  val stats = remember(entries, range) { HistoryRules.stats(entries, range.first, range.second, zone) }
+  val chartEntries = remember(entries, range) {
+    entries.filter { it.mgDl != null && it.measuredAt in range.first..range.second }
+      .sortedBy { it.measuredAt }
+  }
+  val latestHba1c = remember(state.events) {
+    state.events.firstOrNull { it.voidedAt == null && it.eventType() == EventType.HBA1C }
+  }
+  val activeBasal = state.activeBasalPen
+  val targetNote = "Initial defaults 80-130 before meals and below 180 after: confirm with a clinician."
+
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .verticalScroll(rememberScrollState())
+      .padding(16.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    Text("History", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      HistoryPeriod.entries.forEach { option ->
+        FilterChip(
+          selected = period == option,
+          onClick = { period = option },
+          label = { Text(option.label) },
+          modifier = Modifier.heightIn(min = 48.dp),
+        )
+      }
+    }
+
+    SectionCard(title = "${period.label} summary") {
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        StatBlock("Average", stats.average?.let { "${it.toInt()} mg/dL" } ?: "--", Modifier.weight(1f))
+        StatBlock("Checks", stats.checkCount.toString(), Modifier.weight(1f))
+        StatBlock("Low", stats.lowCount.toString(), Modifier.weight(1f))
+      }
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        StatBlock("High", stats.highCount.toString(), Modifier.weight(1f))
+        StatBlock("Lab HbA1c", latestHba1c?.value?.let { "%.1f%%".format(it) } ?: "Not logged", Modifier.weight(1f))
+      }
+      Text(
+        text = "A low is under 70 mg/dL. Control solution records are excluded.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+
+    SectionCard(title = "Glucose chart") {
+      if (chartEntries.size < 2) {
+        Text(
+          "Need at least 2 readings in this period to draw the chart. Checks logged: ${chartEntries.size}.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      } else {
+        GlucoseLineChart(chartEntries, tokens.inRange)
+      }
+      val basalSince = activeBasal?.activatedAt
+      if (activeBasal != null) {
+        Text(
+          text = "Active basal: ${activeBasal.name}" + (basalSince?.let { " since ${formatDateTime(it)}" } ?: ""),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+
+    SectionCard(title = "Time of day") {
+      if (stats.buckets.all { it.count == 0 }) {
+        Text("Not logged in this period.", style = MaterialTheme.typography.bodyMedium)
+      } else {
+        stats.buckets.forEach { bucket ->
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text("${bucket.label} (${bucket.fromHour}:00\u2013${bucket.toHour}:00)", style = MaterialTheme.typography.bodyMedium)
+            Text(
+              text = if (bucket.count == 0) "No checks" else "${bucket.count} checks \u2022 avg ${bucket.average?.toInt() ?: "--"}",
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+        }
+      }
+    }
+
+    SectionCard(title = "Export") {
+      Text(
+        "Export readings, insulin and events for your clinician. Files stay on this device unless you share them.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      OutlinedActionButton("Export CSV", onClick = { csvLauncher.launch("glyvia-report-$fileStamp.csv") })
+      OutlinedActionButton("Export PDF", onClick = { pdfLauncher.launch("glyvia-report-$fileStamp.pdf") })
+      exportMessage?.let { message ->
+        Text(message, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+      }
+    }
+    SectionCard(title = "Targets by time of day") {
+      Text(targetNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      state.targets.forEach { target ->
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(formatTimeRange(target.timeFrom, target.timeTo), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("${target.low}\u2013${target.high} mg/dL", style = MaterialTheme.typography.bodyMedium)
+          }
+          TextButton(onClick = { editingTarget = target }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit") }
+        }
+      }
+    }
+
+    SectionCard(title = "Manual readings") {
+      val manuals = entries.filter { it.isManual }
+      if (manuals.isEmpty()) {
+        Text("No manual readings logged. Missing records mean not logged, not that nothing was taken.", style = MaterialTheme.typography.bodyMedium)
+      } else {
+        manuals.take(30).forEach { entry ->
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("${entry.valueText()} mg/dL \u2022 Manual", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+              Text(formatDateTime(entry.measuredAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = { editingManual = entry }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit") }
+            TextButton(onClick = { voidingManual = entry }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Void") }
+          }
+        }
+      }
+    }
+
+    SectionCard(title = "Readings") {
+      if (entries.isEmpty()) {
+        Text("No readings yet. Missing records mean not logged.", style = MaterialTheme.typography.bodyMedium)
+      } else {
+        entries.take(40).forEach { entry ->
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "${entry.valueText()} mg/dL \u2022 ${if (entry.isManual) "Manual" else "Meter"}",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+              )
+              Text(
+                text = formatDateTime(entry.measuredAt),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Text(
+              text = entry.statusLabel(),
+              style = MaterialTheme.typography.labelMedium,
+              color = entry.color(),
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
+      }
+    }
+  }
+
+  editingTarget?.let { target ->
+    TargetEditDialog(
+      target = target,
+      onDismiss = { editingTarget = null },
+      onSave = { low, high ->
+        onEditTarget(target.id, target.timeFrom, target.timeTo, low, high)
+        editingTarget = null
+      },
+    )
+  }
+
+  editingManual?.let { entry ->
+    var valueText by remember(entry.id) { mutableStateOf(entry.mgDl?.toString() ?: "") }
+    var setNow by remember(entry.id) { mutableStateOf(false) }
+    AlertDialog(
+      onDismissRequest = { editingManual = null },
+      title = { Text("Edit manual reading") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedTextField(
+            value = valueText,
+            onValueChange = { valueText = it.filter { c -> c.isDigit() } },
+            label = { Text("Glucose (mg/dL)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+          )
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Switch(checked = setNow, onCheckedChange = { setNow = it })
+            Text(" Move time to now")
+          }
+          Text(
+            "Edit keeps an audit record. Meter readings are immutable.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            val value = valueText.toIntOrNull()
+            if (value != null && value in 10..600) {
+              onEditManual(entry.id, value, if (setNow) System.currentTimeMillis() else entry.measuredAt)
+              editingManual = null
+            }
+          },
+        ) { Text("Save edit") }
+      },
+      dismissButton = { TextButton(onClick = { editingManual = null }) { Text("Cancel") } },
+    )
+  }
+
+  voidingManual?.let { entry ->
+    AlertDialog(
+      onDismissRequest = { voidingManual = null },
+      title = { Text("Void this manual reading?") },
+      text = { Text("The reading is marked voided and kept in history and the audit log. It is not deleted.") },
+      confirmButton = {
+        TextButton(onClick = {
+          onVoidManual(entry.id)
+          voidingManual = null
+        }) { Text("Void reading") }
+      },
+      dismissButton = { TextButton(onClick = { voidingManual = null }) { Text("Cancel") } },
+    )
+  }
+}
+
+private fun periodRange(period: HistoryPeriod, nowMillis: Long, zone: ZoneId): Pair<Long, Long> {
+  val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+  val startDate = when (period) {
+    HistoryPeriod.DAY -> today
+    HistoryPeriod.WEEK -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    HistoryPeriod.MONTH -> today.minusDays(29)
+  }
+  val start = startDate.atStartOfDay(zone).toInstant().toEpochMilli()
+  val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+  return start to end
+}
+
+@Composable
+private fun StatBlock(label: String, value: String, modifier: Modifier = Modifier) {
+  Column(modifier = modifier) {
+    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+  }
+}
+
+@Composable
+private fun GlucoseLineChart(entries: List<GlucoseEntry>, lineColor: androidx.compose.ui.graphics.Color) {
+  val modelProducer = remember { CartesianChartModelProducer() }
+  LaunchedEffect(entries) {
+    val start = entries.first().measuredAt
+    val x = entries.map { (it.measuredAt - start) / 3_600_000.0 }
+    val y = entries.mapNotNull { it.mgDl }
+    if (x.size >= 2 && x.size == y.size) {
+      modelProducer.runTransaction {
+        lineSeries {
+          series(x = x, y = y)
+        }
+      }
+    }
+  }
+  val chart = rememberCartesianChart(
+    rememberLineCartesianLayer(
+      lineProvider = LineCartesianLayer.LineProvider.series(
+        LineCartesianLayer.rememberLine(
+          fill = LineCartesianLayer.LineFill.single(Fill(lineColor)),
+        ),
+      ),
+    ),
+    startAxis = VerticalAxis.rememberStart(),
+    bottomAxis = HorizontalAxis.rememberBottom(),
+  )
+  CartesianChartHost(
+    chart = chart,
+    modelProducer = modelProducer,
+    modifier = Modifier.fillMaxWidth().height(220.dp),
+  )
+}
+
+@Composable
+private fun TargetEditDialog(
+  target: TargetSlot,
+  onDismiss: () -> Unit,
+  onSave: (Int, Int) -> Unit,
+) {
+  var lowText by remember(target.id) { mutableStateOf(target.low.toString()) }
+  var highText by remember(target.id) { mutableStateOf(target.high.toString()) }
+  var error by remember { mutableStateOf<String?>(null) }
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Edit target ${formatTimeRange(target.timeFrom, target.timeTo)}") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+          value = lowText,
+          onValueChange = { lowText = it.filter { c -> c.isDigit() } },
+          label = { Text("Low target (mg/dL)") },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          singleLine = true,
+        )
+        OutlinedTextField(
+          value = highText,
+          onValueChange = { highText = it.filter { c -> c.isDigit() } },
+          label = { Text("High target (mg/dL)") },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          singleLine = true,
+        )
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = {
+        val low = lowText.toIntOrNull()
+        val high = highText.toIntOrNull()
+        if (low == null || high == null || low !in 20..400 || high !in 20..400 || low >= high) {
+          error = "Enter targets from 20 to 400 with low below high"
+        } else {
+          onSave(low, high)
+        }
+      }) { Text("Save target") }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+  )
+}
+
+
+

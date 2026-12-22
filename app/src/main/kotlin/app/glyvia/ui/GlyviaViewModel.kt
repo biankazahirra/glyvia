@@ -1,0 +1,334 @@
+package app.glyvia.ui
+
+import android.app.Application
+import android.bluetooth.BluetoothDevice
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import app.glyvia.GlyviaApp
+import app.glyvia.ble.GattServiceScanner
+import app.glyvia.ble.MeterAssociation
+import app.glyvia.ble.MeterSyncManager
+import app.glyvia.data.EventEntity
+import app.glyvia.data.GlyviaRepository
+import app.glyvia.data.MeterSyncStateEntity
+import app.glyvia.data.PenEntity
+import app.glyvia.domain.DosePurpose
+import app.glyvia.domain.DoseRecord
+import app.glyvia.domain.EventType
+import app.glyvia.domain.GlucoseEntry
+import app.glyvia.domain.PenKind
+import app.glyvia.domain.TargetSlot
+import app.glyvia.domain.toKind
+import app.glyvia.reminders.ReminderScheduler
+import app.glyvia.reminders.ReminderSettings
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class LowFlowState(
+  val entry: GlucoseEntry,
+  val recheckAt: Long,
+)
+
+data class GlyviaUiState(
+  val entries: List<GlucoseEntry> = emptyList(),
+  val pens: List<PenEntity> = emptyList(),
+  val doses: List<DoseRecord> = emptyList(),
+  val events: List<EventEntity> = emptyList(),
+  val targets: List<TargetSlot> = emptyList(),
+  val syncState: MeterSyncStateEntity? = null,
+  val paired: Boolean = false,
+  val syncing: Boolean = false,
+  val bonding: Boolean = false,
+  val scanning: Boolean = false,
+  val services: List<String> = emptyList(),
+  val meterStatus: String? = null,
+  val lowFlow: LowFlowState? = null,
+  val reminders: ReminderSettings = ReminderSettings(),
+  val ready: Boolean = false,
+) {
+  val latestEntry: GlucoseEntry?
+    get() = entries.firstOrNull { !it.isControl }
+
+  val activeBasalPen: PenEntity?
+    get() = pens.firstOrNull { it.toKind() == PenKind.BASAL && it.active && it.archivedAt == null }
+
+  val lastBasalDose: DoseRecord?
+    get() = doses.firstOrNull { !it.voided && it.penKind == PenKind.BASAL }
+
+  val lastBolusDose: DoseRecord?
+    get() = doses.firstOrNull { !it.voided && it.penKind == PenKind.BOLUS }
+
+  val activePens: List<PenEntity>
+    get() = pens.filter { it.archivedAt == null }
+
+  fun penName(penId: String): String = pens.firstOrNull { it.id == penId }?.name ?: "Pen"
+}
+
+class GlyviaViewModel(application: Application) : AndroidViewModel(application) {
+  private val app = application as GlyviaApp
+  private val repository: GlyviaRepository = app.container.repository
+  private val association = MeterAssociation(application)
+  private val scanner = GattServiceScanner(application)
+  private var dismissedLowIds = mutableSetOf<String>()
+  private var bondJob: Job? = null
+
+  var uiState by mutableStateOf(
+    GlyviaUiState(
+      paired = association.associatedMac() != null,
+      reminders = ReminderScheduler.settings(application),
+    ),
+  )
+    private set
+
+  init {
+    viewModelScope.launch {
+      repository.ensureSeeded()
+      uiState = uiState.copy(ready = true)
+    }
+    viewModelScope.launch {
+      combine(
+        repository.observeEntries(),
+        repository.observePens(),
+        repository.observeDoseRecords(),
+      ) { entries, pens, doses -> Triple(entries, pens, doses) }.collect { (entries, pens, doses) ->
+        uiState = uiState.copy(entries = entries, pens = pens, doses = doses)
+        evaluateLowFlow(entries)
+      }
+    }
+    viewModelScope.launch {
+      combine(repository.observeEvents(), repository.observeTargets()) { events, targets ->
+        events to targets
+      }.collect { (events, targets) ->
+        uiState = uiState.copy(events = events, targets = targets)
+      }
+    }
+    viewModelScope.launch {
+      repository.observeSyncState().collect { state ->
+        uiState = uiState.copy(syncState = state)
+      }
+    }
+  }
+
+  fun refreshMeterState() {
+    uiState = uiState.copy(paired = association.associatedMac() != null)
+  }
+
+  private fun evaluateLowFlow(entries: List<GlucoseEntry>) {
+    val latest = entries.firstOrNull { !it.isControl } ?: run {
+      if (uiState.lowFlow != null) {
+        uiState = uiState.copy(lowFlow = null)
+        ReminderScheduler.clearLowFlow(app)
+      }
+      return
+    }
+    val current = uiState.lowFlow
+    if (latest.isLow && latest.id !in dismissedLowIds) {
+      if (current?.entry?.id != latest.id) {
+        val recheckAt = System.currentTimeMillis() + 15 * 60_000L
+        uiState = uiState.copy(lowFlow = LowFlowState(latest, recheckAt))
+        ReminderScheduler.scheduleLowFlow(app, recheckAt)
+      }
+    } else if (current != null) {
+      uiState = uiState.copy(lowFlow = null)
+      ReminderScheduler.clearLowFlow(app)
+    }
+  }
+
+  fun dismissLowFlow() {
+    uiState.lowFlow?.entry?.id?.let { dismissedLowIds.add(it) }
+    uiState = uiState.copy(lowFlow = null)
+    ReminderScheduler.clearLowFlow(app)
+  }
+
+  fun reopenLowFlow() {
+    val latest = uiState.latestEntry ?: return
+    if (!latest.isLow) return
+    dismissedLowIds.remove(latest.id)
+    val recheckAt = System.currentTimeMillis() + 15 * 60_000L
+    uiState = uiState.copy(lowFlow = LowFlowState(latest, recheckAt))
+    ReminderScheduler.scheduleLowFlow(app, recheckAt)
+  }
+
+  fun startLowFlowTimer() {
+    val flow = uiState.lowFlow ?: return
+    val recheckAt = System.currentTimeMillis() + 15 * 60_000L
+    uiState = uiState.copy(lowFlow = flow.copy(recheckAt = recheckAt))
+    ReminderScheduler.scheduleLowFlow(app, recheckAt)
+  }
+
+  fun logManualReading(mgDl: Int, measuredAt: Long = System.currentTimeMillis(), onDone: (String) -> Unit = {}) {
+    viewModelScope.launch {
+      runCatching { repository.logManualReading(mgDl, measuredAt) }
+        .onSuccess(onDone)
+    }
+  }
+
+  fun editManualReading(id: String, mgDl: Int, measuredAt: Long) {
+    viewModelScope.launch { repository.editManualReading(id, mgDl, measuredAt) }
+  }
+
+  fun voidManualReading(id: String) {
+    viewModelScope.launch { repository.voidManualReading(id) }
+  }
+
+  fun logDose(penId: String, units: Double, purpose: DosePurpose, takenAt: Long = System.currentTimeMillis(), readingId: String? = null) {
+    viewModelScope.launch {
+      repository.logInsulin(penId, units, purpose, takenAt, readingId)
+    }
+  }
+
+  fun editDose(id: String, penId: String, units: Double, purpose: DosePurpose, takenAt: Long, readingId: String?) {
+    viewModelScope.launch { repository.editInsulin(id, penId, units, purpose, takenAt, readingId) }
+  }
+
+  fun voidDose(id: String) {
+    viewModelScope.launch { repository.voidInsulin(id) }
+  }
+
+  fun logEvent(
+    type: EventType,
+    value: Double? = null,
+    unit: String? = null,
+    tags: List<String> = emptyList(),
+    text: String? = null,
+    occurredAt: Long = System.currentTimeMillis(),
+    readingId: String? = null,
+    shared: Boolean = false,
+  ) {
+    viewModelScope.launch {
+      repository.logEvent(type, value, unit, tags, text, occurredAt, readingId, shared)
+    }
+  }
+
+  fun editEvent(
+    id: String,
+    type: EventType,
+    value: Double?,
+    unit: String?,
+    tags: List<String>,
+    text: String?,
+    occurredAt: Long,
+    readingId: String?,
+    shared: Boolean,
+  ) {
+    viewModelScope.launch { repository.editEvent(id, type, value, unit, tags, text, occurredAt, readingId, shared) }
+  }
+
+  fun voidEvent(id: String) {
+    viewModelScope.launch { repository.voidEvent(id) }
+  }
+
+  fun setActiveBasal(penId: String) {
+    viewModelScope.launch { repository.setActiveBasal(penId) }
+  }
+
+  fun archivePen(penId: String) {
+    viewModelScope.launch { repository.archivePen(penId) }
+  }
+
+  fun updatePenPreset(penId: String, name: String, step: Double) {
+    viewModelScope.launch { repository.updatePenPreset(penId, name, step) }
+  }
+
+  fun updateTarget(id: String, timeFrom: Int, timeTo: Int, low: Int, high: Int) {
+    viewModelScope.launch { repository.updateTarget(id, timeFrom, timeTo, low, high) }
+  }
+
+  fun updateGlucoseReminder(enabled: Boolean, intervalHours: Int) {
+    ReminderScheduler.updateGlucose(app, enabled, intervalHours)
+    uiState = uiState.copy(reminders = ReminderScheduler.settings(app))
+  }
+
+  fun updateBasalReminder(enabled: Boolean, minuteOfDay: Int) {
+    ReminderScheduler.updateBasal(app, enabled, minuteOfDay)
+    uiState = uiState.copy(reminders = ReminderScheduler.settings(app))
+  }
+
+  fun onAssociationFailed(message: String) {
+    uiState = uiState.copy(meterStatus = "Pairing failed: $message", bonding = false)
+  }
+
+  fun onAssociated(mac: String?, id: Int?) {
+    if (mac.isNullOrBlank()) {
+      uiState = uiState.copy(meterStatus = "Pairing failed: no meter selected")
+      return
+    }
+    association.saveAssociation(mac, id)
+    association.ensureObserving()
+    val device = association.associatedDevice()
+    if (device == null) {
+      uiState = uiState.copy(meterStatus = "Pairing failed: meter not found")
+      return
+    }
+    if (bondJob?.isActive == true) return
+    bondJob = viewModelScope.launch {
+      uiState = uiState.copy(bonding = true, paired = true, meterStatus = "Pairing with meter. Enter the meter PIN in the system dialog.")
+      val alreadyBonded = runCatching {
+        device.bondState == BluetoothDevice.BOND_BONDED
+      }.getOrDefault(false)
+      val bonded = alreadyBonded || association.bondAndAwait(device)
+      association.ensureObserving()
+      uiState = uiState.copy(
+        bonding = false,
+        paired = association.associatedMac() != null,
+        meterStatus = if (bonded) "Meter paired. Ready to sync." else "Pairing failed or cancelled.",
+      )
+    }
+  }
+
+  fun syncMeter(forceAll: Boolean = false) {
+    if (uiState.syncing || uiState.bonding) return
+    uiState = uiState.copy(syncing = true, meterStatus = if (forceAll) "Fetching all meter records..." else "Syncing with meter...")
+    viewModelScope.launch {
+      try {
+        val summary = MeterSyncManager(app).sync(forceAll)
+        val message = when {
+          summary.noRecords -> "No records found on the meter."
+          summary.fetched == 0 -> "No new records."
+          else -> "Fetched ${summary.fetched}, added ${summary.added}. Total ${summary.total}."
+        }
+        uiState = uiState.copy(syncing = false, meterStatus = message)
+      } catch (_: SecurityException) {
+        uiState = uiState.copy(syncing = false, meterStatus = "Sync failed: Bluetooth permission missing.")
+      } catch (e: Exception) {
+        uiState = uiState.copy(syncing = false, meterStatus = "Sync failed: ${e.message ?: "unknown error"}")
+      }
+    }
+  }
+
+  fun scanServices() {
+    if (uiState.scanning) return
+    val device = association.associatedDevice() ?: run {
+      uiState = uiState.copy(meterStatus = "Pair the meter before scanning services.")
+      return
+    }
+    uiState = uiState.copy(scanning = true, services = emptyList(), meterStatus = "Listing GATT services...")
+    viewModelScope.launch {
+      try {
+        val services = withContext(Dispatchers.IO) { scanner.scan(device) }
+        uiState = uiState.copy(scanning = false, services = services, meterStatus = "GATT services listed.")
+      } catch (_: SecurityException) {
+        uiState = uiState.copy(scanning = false, meterStatus = "Scan failed: Bluetooth permission missing.")
+      } catch (e: Exception) {
+        uiState = uiState.copy(scanning = false, meterStatus = "Scan failed: ${e.message ?: "unknown error"}")
+      }
+    }
+  }
+
+  companion object {
+    fun factory(application: Application): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+      @Suppress("UNCHECKED_CAST")
+      override fun <T : ViewModel> create(modelClass: Class<T>): T = GlyviaViewModel(application) as T
+    }
+  }
+}
+

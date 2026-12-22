@@ -1,21 +1,21 @@
 package app.glyvia
 
 import android.bluetooth.BluetoothDevice
+import android.companion.CompanionDeviceManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.companion.CompanionDeviceManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import app.glyvia.ble.MeterAssociation
-import app.glyvia.ui.MeterDebugScreen
-import app.glyvia.ui.MeterDebugViewModel
+import app.glyvia.ui.GlyviaAppUi
+import app.glyvia.ui.GlyviaViewModel
 import app.glyvia.ui.theme.GlyviaTheme
 
 class MainActivity : ComponentActivity() {
-  private val viewModel: MeterDebugViewModel by viewModels { MeterDebugViewModel.factory(application) }
+  private val viewModel: GlyviaViewModel by viewModels { GlyviaViewModel.factory(application) }
   private val association by lazy { MeterAssociation(this) }
   private var associationHandled = false
 
@@ -24,14 +24,17 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
     setContent {
       GlyviaTheme {
-        MeterDebugScreen(viewModel = viewModel, onPair = ::requestAssociation)
+        GlyviaAppUi(
+          viewModel = viewModel,
+          onPairMeter = ::requestAssociation,
+        )
       }
     }
   }
 
   override fun onResume() {
     super.onResume()
-    viewModel.refresh()
+    viewModel.refreshMeterState()
   }
 
   private fun requestAssociation() {
@@ -51,12 +54,15 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun handleAssociated(mac: String?, id: Int?) {
-    if (mac.isNullOrBlank()) return
+    if (mac.isNullOrBlank()) {
+      viewModel.onAssociationFailed("No meter selected")
+      return
+    }
     association.saveAssociation(mac, id)
     association.ensureObserving()
     if (!associationHandled) {
       associationHandled = true
-      viewModel.onDeviceAssociated()
+      viewModel.onAssociated(mac, id)
     }
   }
 

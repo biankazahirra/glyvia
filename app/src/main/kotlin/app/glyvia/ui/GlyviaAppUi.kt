@@ -1,0 +1,172 @@
+package app.glyvia.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import app.glyvia.domain.EventType
+
+private enum class MainTab(val label: String) { HOME("Home"), INSULIN("Insulin"), CONTEXT("Context"), HISTORY("History") }
+private enum class SubScreen { CONNECT, REMINDERS }
+
+@Composable
+fun GlyviaAppUi(
+  viewModel: GlyviaViewModel,
+  onPairMeter: () -> Unit,
+) {
+  val state = viewModel.uiState
+  var tab by remember { mutableStateOf(MainTab.HOME) }
+  var subScreen by remember { mutableStateOf<SubScreen?>(null) }
+
+  val activeLowFlow = state.lowFlow
+  if (activeLowFlow != null) {
+    BackHandler { viewModel.dismissLowFlow() }
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+      Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+        LowGlucoseScreen(
+          state = state,
+          onLogCarbs = { grams ->
+            viewModel.logEvent(
+              type = EventType.CARBS,
+              value = grams,
+              unit = "g",
+              tags = listOf("Fast carbs", "Low treatment"),
+              text = "Fast carbs for low glucose",
+              occurredAt = System.currentTimeMillis(),
+              readingId = activeLowFlow.entry.id,
+              shared = false,
+            )
+          },
+          onRecheck = { mgDl -> viewModel.logManualReading(mgDl) },
+          onStartTimerAgain = { viewModel.startLowFlowTimer() },
+          onDismiss = { viewModel.dismissLowFlow() },
+        )
+      }
+    }
+    return
+  }
+
+  BackHandler(enabled = subScreen != null) { subScreen = null }
+
+  when (subScreen) {
+    SubScreen.CONNECT -> {
+      Surface(modifier = Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
+        ConnectMeterScreen(
+          state = state,
+          onBack = { subScreen = null },
+          onPair = onPairMeter,
+          onSync = { viewModel.syncMeter(forceAll = false) },
+          onFetchAll = { viewModel.syncMeter(forceAll = true) },
+          onScanGatt = { viewModel.scanServices() },
+        )
+      }
+      return
+    }
+    SubScreen.REMINDERS -> {
+      Surface(modifier = Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
+        RemindersScreen(
+          state = state,
+          onBack = { subScreen = null },
+          onUpdateGlucose = { enabled, hours -> viewModel.updateGlucoseReminder(enabled, hours) },
+          onUpdateBasal = { enabled, minute -> viewModel.updateBasalReminder(enabled, minute) },
+        )
+      }
+      return
+    }
+    null -> Unit
+  }
+
+  Scaffold(
+    containerColor = MaterialTheme.colorScheme.background,
+    bottomBar = {
+      NavigationBar {
+        MainTab.entries.forEach { option ->
+          val selected = tab == option
+          NavigationBarItem(
+            selected = selected,
+            onClick = {
+              tab = option
+              subScreen = null
+            },
+            icon = {
+              Text(
+                text = option.label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+              )
+            },
+            label = null,
+            alwaysShowLabel = false,
+          )
+        }
+      }
+    },
+  ) { innerPadding ->
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(innerPadding)
+        .background(MaterialTheme.colorScheme.background),
+    ) {
+      when (tab) {
+        MainTab.HOME -> HomeScreen(
+          state = state,
+          onConnectMeter = { subScreen = SubScreen.CONNECT },
+          onReminders = { subScreen = SubScreen.REMINDERS },
+          onLogInsulin = { tab = MainTab.INSULIN },
+          onAddContext = { tab = MainTab.CONTEXT },
+          onReopenLowFlow = { viewModel.reopenLowFlow() },
+          onAddManualReading = { value -> viewModel.logManualReading(value) },
+        )
+        MainTab.INSULIN -> InsulinScreen(
+          state = state,
+          onLogDose = { penId, units, purpose, takenAt, readingId ->
+            viewModel.logDose(penId, units, purpose, takenAt, readingId)
+          },
+          onEditDose = { id, penId, units, purpose, takenAt, readingId ->
+            viewModel.editDose(id, penId, units, purpose, takenAt, readingId)
+          },
+          onVoidDose = { viewModel.voidDose(it) },
+          onSetActiveBasal = { viewModel.setActiveBasal(it) },
+          onArchivePen = { viewModel.archivePen(it) },
+          onUpdatePreset = { id, name, step -> viewModel.updatePenPreset(id, name, step) },
+        )
+        MainTab.CONTEXT -> ContextScreen(
+          state = state,
+          onLogEvent = { type, value, unit, tags, text, occurredAt, readingId, shared ->
+            viewModel.logEvent(type, value, unit, tags, text, occurredAt, readingId, shared)
+          },
+          onEditEvent = { id, type, value, unit, tags, text, occurredAt, readingId, shared ->
+            viewModel.editEvent(id, type, value, unit, tags, text, occurredAt, readingId, shared)
+          },
+          onVoidEvent = { viewModel.voidEvent(it) },
+        )
+        MainTab.HISTORY -> HistoryScreen(
+          state = state,
+          onEditTarget = { id, timeFrom, timeTo, low, high ->
+            viewModel.updateTarget(id, timeFrom, timeTo, low, high)
+          },
+          onEditManual = { id, mgDl, measuredAt -> viewModel.editManualReading(id, mgDl, measuredAt) },
+          onVoidManual = { viewModel.voidManualReading(it) },
+        )
+      }
+    }
+  }
+}
+
+
