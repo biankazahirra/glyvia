@@ -1,0 +1,314 @@
+-- RLS tests for owner, active viewer, revoked viewer and stranger.
+-- Requires Postgres with the Supabase auth schema and roles (local Supabase or test bootstrap).
+
+begin;
+
+create temp sequence tap_num;
+
+create function pg_temp.ok(cond boolean, descr text) returns text
+language plpgsql security definer as $$
+begin
+  if cond is distinct from true then
+    raise exception 'not ok - %', descr;
+  end if;
+  return 'ok ' || nextval('pg_temp.tap_num') || ' - ' || descr;
+end $$;
+
+create function pg_temp.affected(stmt text) returns integer
+language plpgsql as $$
+declare
+  n integer;
+begin
+  execute stmt;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+create function pg_temp.expect_error(stmt text, descr text) returns text
+language plpgsql as $$
+begin
+  begin
+    execute stmt;
+  exception when others then
+    return pg_temp.ok(true, descr);
+  end;
+  raise exception 'not ok - expected error: %', descr;
+end $$;
+
+select '1..52';
+
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-000000000001', 'owner@test.local'),
+  ('00000000-0000-0000-0000-000000000002', 'viewer@test.local'),
+  ('00000000-0000-0000-0000-000000000003', 'revoked@test.local'),
+  ('00000000-0000-0000-0000-000000000004', 'stranger@test.local');
+
+insert into public.pens (id, owner_id, created_at, updated_at, name, kind, step, active)
+values (
+  '30000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000001',
+  1, 1, 'Levemir', 'basal', 1, true
+);
+
+insert into public.meter_readings (
+  id, owner_id, created_at, updated_at, meter_serial, sequence_number, meter_time,
+  timezone, mg_dl, status, sample_type, raw_bytes
+) values (
+  '10000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000001',
+  1, 1, 'SN1', 1, 1000, 'UTC', 120, 'ok', 0, 'AB'
+);
+
+insert into public.manual_readings (
+  id, owner_id, created_at, updated_at, measured_at, mg_dl
+) values (
+  '20000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000001',
+  1, 1, 1100, 115
+);
+
+insert into public.insulin_doses (
+  id, owner_id, created_at, updated_at, pen_id, units, purpose, taken_at
+) values (
+  '40000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000001',
+  1, 1, '30000000-0000-0000-0000-000000000001', 4, 'basal', 1200
+);
+
+insert into public.events (id, owner_id, created_at, updated_at, type, value, unit, occurred_at, shared)
+values
+  ('50000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', 1, 1, 'carbs', 15, 'g', 1300, false),
+  ('50000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 1, 1, 'note', null, null, 1400, false),
+  ('50000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 1, 1, 'note', null, null, 1500, true);
+
+insert into public.targets (id, owner_id, created_at, updated_at, time_from, time_to, low, high)
+values (
+  '60000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000001',
+  1, 1, 0, 1440, 80, 180
+);
+
+insert into public.shares (id, owner_id, viewer_id, status, revoked_at, created_at, updated_at)
+values
+  ('70000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001',
+   '00000000-0000-0000-0000-000000000002', 'active', null, 1, 1),
+  ('70000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001',
+   '00000000-0000-0000-0000-000000000003', 'revoked', 2000, 1, 1);
+
+insert into public.device_tokens (id, user_id, fcm_token, created_at, updated_at)
+values (
+  '80000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000001',
+  'device-token-1', 1, 1
+);
+
+select pg_temp.ok(
+  (select count(*) from pg_class c
+   join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public'
+     and c.relname in (
+       'meter_readings', 'manual_readings', 'pens', 'insulin_doses',
+       'events', 'targets', 'shares', 'device_tokens'
+     )
+     and c.relrowsecurity) = 8,
+  'RLS enabled on all 8 tables'
+);
+
+select pg_temp.ok(
+  not exists (
+    select 1 from unnest(array[
+      'meter_readings', 'manual_readings', 'pens', 'insulin_doses',
+      'events', 'targets', 'shares', 'device_tokens'
+    ]) t(name)
+    where has_table_privilege('anon', 'public.' || t.name, 'SELECT')
+       or has_table_privilege('anon', 'public.' || t.name, 'INSERT')
+       or has_table_privilege('anon', 'public.' || t.name, 'UPDATE')
+       or has_table_privilege('anon', 'public.' || t.name, 'DELETE')
+  ),
+  'anon has no table privileges'
+);
+
+select pg_temp.ok(
+  has_table_privilege('authenticated', 'public.manual_readings', 'SELECT')
+  and has_table_privilege('authenticated', 'public.meter_readings', 'INSERT')
+  and not has_table_privilege('authenticated', 'public.meter_readings', 'UPDATE')
+  and not has_table_privilege('authenticated', 'public.meter_readings', 'DELETE'),
+  'authenticated grants: data select and meter insert-only'
+);
+
+-- Owner
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000001","role":"authenticated"}';
+
+select pg_temp.ok((select count(*) from public.meter_readings) = 1, 'owner sees own meter readings');
+select pg_temp.ok((select count(*) from public.manual_readings) = 1, 'owner sees own manual readings');
+select pg_temp.ok((select count(*) from public.pens) = 1, 'owner sees own pens');
+select pg_temp.ok((select count(*) from public.insulin_doses) = 1, 'owner sees own insulin doses');
+select pg_temp.ok((select count(*) from public.events) = 3, 'owner sees own events');
+select pg_temp.ok((select count(*) from public.targets) = 1, 'owner sees own targets');
+select pg_temp.ok((select count(*) from public.shares) = 2, 'owner sees own shares');
+select pg_temp.ok((select count(*) from public.device_tokens) = 1, 'owner sees own device tokens');
+
+select pg_temp.ok(
+  pg_temp.affected($$
+    insert into public.manual_readings (id, owner_id, created_at, updated_at, measured_at, mg_dl)
+    values ('20000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 2, 2, 1600, 118)
+  $$) = 1,
+  'owner inserts own manual reading'
+);
+
+select pg_temp.expect_error($$
+  insert into public.manual_readings (id, owner_id, created_at, updated_at, measured_at, mg_dl)
+  values ('20000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000002', 2, 2, 1600, 118)
+$$, 'owner cannot insert row for another user');
+
+select pg_temp.ok(
+  pg_temp.affected($$
+    update public.manual_readings set mg_dl = 119
+    where id = '20000000-0000-0000-0000-000000000002'
+  $$) = 1,
+  'owner updates own manual reading'
+);
+
+select pg_temp.ok(
+  pg_temp.affected($$
+    delete from public.manual_readings
+    where id = '20000000-0000-0000-0000-000000000002'
+  $$) = 1,
+  'owner deletes own manual reading'
+);
+
+select pg_temp.expect_error($$
+  update public.meter_readings set mg_dl = 999
+  where id = '10000000-0000-0000-0000-000000000001'
+$$, 'owner cannot update meter reading');
+
+select pg_temp.expect_error($$
+  delete from public.meter_readings
+  where id = '10000000-0000-0000-0000-000000000001'
+$$, 'owner cannot delete meter reading');
+
+select pg_temp.expect_error($$
+  insert into public.meter_readings (
+    id, owner_id, created_at, updated_at, meter_serial, sequence_number, meter_time,
+    timezone, mg_dl, status, sample_type, raw_bytes
+  ) values (
+    '10000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001',
+    1, 1, 'SN1', 1, 1000, 'UTC', 120, 'ok', 0, 'AB'
+  )
+$$, 'duplicate meter reading rejected by unique constraint');
+
+-- Active viewer
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000002","role":"authenticated"}';
+
+select pg_temp.ok((select count(*) from public.meter_readings) = 1, 'viewer sees shared meter readings');
+select pg_temp.ok((select count(*) from public.manual_readings) = 1, 'viewer sees shared manual readings');
+select pg_temp.ok((select count(*) from public.pens) = 1, 'viewer sees shared pens');
+select pg_temp.ok((select count(*) from public.insulin_doses) = 1, 'viewer sees shared insulin doses');
+select pg_temp.ok((select count(*) from public.events) = 2, 'viewer sees carbs and shared notes only');
+select pg_temp.ok(
+  (select count(*) from public.events where id = '50000000-0000-0000-0000-000000000002') = 0,
+  'viewer cannot see unshared note'
+);
+select pg_temp.ok((select count(*) from public.targets) = 1, 'viewer sees shared targets');
+select pg_temp.ok((select count(*) from public.shares) = 1, 'viewer sees own active share');
+select pg_temp.ok((select count(*) from public.device_tokens) = 0, 'viewer does not see device tokens');
+
+select pg_temp.expect_error($$
+  insert into public.manual_readings (id, owner_id, created_at, updated_at, measured_at, mg_dl)
+  values ('20000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 2, 2, 1700, 120)
+$$, 'viewer cannot insert into owner data');
+
+select pg_temp.ok(
+  pg_temp.affected($$
+    update public.manual_readings set mg_dl = 999
+    where id = '20000000-0000-0000-0000-000000000001'
+  $$) = 0,
+  'viewer cannot update owner data'
+);
+
+select pg_temp.ok(
+  pg_temp.affected($$
+    delete from public.manual_readings
+    where id = '20000000-0000-0000-0000-000000000001'
+  $$) = 0,
+  'viewer cannot delete owner data'
+);
+
+select pg_temp.expect_error($$
+  insert into public.meter_readings (
+    id, owner_id, created_at, updated_at, meter_serial, sequence_number, meter_time,
+    timezone, mg_dl, status, sample_type, raw_bytes
+  ) values (
+    '10000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001',
+    1, 1, 'SN2', 1, 1000, 'UTC', 120, 'ok', 0, 'AB'
+  )
+$$, 'viewer cannot insert meter reading for owner');
+
+-- Revoked viewer
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000003","role":"authenticated"}';
+
+select pg_temp.ok((select count(*) from public.meter_readings) = 0, 'revoked viewer sees no meter readings');
+select pg_temp.ok((select count(*) from public.manual_readings) = 0, 'revoked viewer sees no manual readings');
+select pg_temp.ok((select count(*) from public.pens) = 0, 'revoked viewer sees no pens');
+select pg_temp.ok((select count(*) from public.insulin_doses) = 0, 'revoked viewer sees no insulin doses');
+select pg_temp.ok((select count(*) from public.events) = 0, 'revoked viewer sees no events');
+select pg_temp.ok((select count(*) from public.targets) = 0, 'revoked viewer sees no targets');
+select pg_temp.ok((select count(*) from public.shares) = 0, 'revoked viewer sees no shares');
+select pg_temp.ok((select count(*) from public.device_tokens) = 0, 'revoked viewer sees no device tokens');
+
+select pg_temp.ok(
+  pg_temp.affected($$
+    update public.manual_readings set mg_dl = 999
+    where id = '20000000-0000-0000-0000-000000000001'
+  $$) = 0,
+  'revoked viewer cannot update owner data'
+);
+
+select pg_temp.expect_error($$
+  insert into public.manual_readings (id, owner_id, created_at, updated_at, measured_at, mg_dl)
+  values ('20000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 2, 2, 1700, 120)
+$$, 'revoked viewer cannot insert into owner data');
+
+-- Stranger
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000004","role":"authenticated"}';
+
+select pg_temp.ok((select count(*) from public.meter_readings) = 0, 'stranger sees no meter readings');
+select pg_temp.ok((select count(*) from public.manual_readings) = 0, 'stranger sees no manual readings');
+select pg_temp.ok((select count(*) from public.pens) = 0, 'stranger sees no pens');
+select pg_temp.ok((select count(*) from public.insulin_doses) = 0, 'stranger sees no insulin doses');
+select pg_temp.ok((select count(*) from public.events) = 0, 'stranger sees no events');
+select pg_temp.ok((select count(*) from public.targets) = 0, 'stranger sees no targets');
+select pg_temp.ok((select count(*) from public.shares) = 0, 'stranger sees no shares');
+select pg_temp.ok((select count(*) from public.device_tokens) = 0, 'stranger sees no device tokens');
+
+select pg_temp.expect_error($$
+  insert into public.manual_readings (id, owner_id, created_at, updated_at, measured_at, mg_dl)
+  values ('20000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000001', 2, 2, 1700, 120)
+$$, 'stranger cannot insert into owner data');
+
+select pg_temp.ok(
+  pg_temp.affected($$
+    update public.manual_readings set mg_dl = 999
+    where id = '20000000-0000-0000-0000-000000000001'
+  $$) = 0,
+  'stranger cannot update owner data'
+);
+
+select pg_temp.ok(
+  pg_temp.affected($$
+    delete from public.manual_readings
+    where id = '20000000-0000-0000-0000-000000000001'
+  $$) = 0,
+  'stranger cannot delete owner data'
+);
+
+reset role;
+
+rollback;
