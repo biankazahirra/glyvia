@@ -109,6 +109,14 @@ fun MeterDebugScreen(
       }
     }
 
+    TextButton(
+      onClick = { viewModel.scanServices() },
+      enabled = state.paired && !state.syncing && !state.bonding && !state.scanning,
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Text(if (state.scanning) "Listing services..." else "List GATT services")
+    }
+
     state.status?.let { status ->
       Text(
         text = status,
@@ -124,7 +132,25 @@ fun MeterDebugScreen(
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-    if (state.readings.isEmpty()) {
+    if (state.services.isNotEmpty()) {
+      Text(
+        text = "Discovered GATT services",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      LazyColumn(
+        modifier = Modifier.fillMaxWidth().weight(1f),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        items(state.services) { line ->
+          Text(
+            text = line,
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = FontFamily.Monospace,
+          )
+        }
+      }
+    } else if (state.readings.isEmpty()) {
       Spacer(Modifier.height(8.dp))
       Text(
         text = "No readings yet. Pair the meter and tap Sync.",

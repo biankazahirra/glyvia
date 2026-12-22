@@ -28,3 +28,8 @@ Status: community reports say it uses the standard Glucose Service. Verify every
 - Pairing: Companion Device Manager selection then `createBond()` and wait for bonded state. CDM chooser shows all nearby BLE devices (no name/service filter) and needs Location Services enabled.
 - Background: `CompanionDeviceService` + WorkManager presence sync implemented; observation is registered on app start/after pairing. Whether the meter wakes the app without opening it is UNVERIFIED.
 - Pending real-meter checks: `0x1808` presence, bonding/PIN, 20-record value/time match, bond survives reboot, no duplicates after 3 syncs, HI/LO and reset behavior.
+
+## Phase 0 throwaway scanner
+
+- Debug screen button "List GATT services" connects to the paired meter, discovers GATT, and displays service/characteristic UUIDs in short form (`0x1808`) or full form for custom UUIDs.
+- Expected: `Service 0x1808` is present. Gate still needs Owner nRF Connect check, bonding result, and both phones' Android versions.

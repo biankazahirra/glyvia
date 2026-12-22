@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import app.glyvia.ble.GattServiceScanner
 import app.glyvia.ble.MeterAssociation
 import app.glyvia.ble.MeterReading
 import app.glyvia.ble.MeterSyncManager
@@ -21,6 +22,8 @@ data class MeterDebugUiState(
   val paired: Boolean = false,
   val syncing: Boolean = false,
   val bonding: Boolean = false,
+  val scanning: Boolean = false,
+  val services: List<String> = emptyList(),
   val status: String? = null,
   val lastSyncAt: Long? = null,
 )
@@ -29,6 +32,7 @@ class MeterDebugViewModel(application: Application) : AndroidViewModel(applicati
   private val store = DebugReadingStore(application)
   private val association = MeterAssociation(application)
   private val syncManager = MeterSyncManager(application)
+  private val scanner = GattServiceScanner(application)
   private var bondJob: Job? = null
 
   var uiState by mutableStateOf(loadState())
@@ -81,10 +85,30 @@ class MeterDebugViewModel(application: Application) : AndroidViewModel(applicati
     }
   }
 
+  fun scanServices() {
+    if (uiState.scanning) return
+    val device = association.associatedDevice() ?: run {
+      uiState = uiState.copy(status = "Pair the meter before scanning services.")
+      return
+    }
+    uiState = uiState.copy(scanning = true, services = emptyList(), status = "Listing GATT services...")
+    viewModelScope.launch {
+      try {
+        val services = scanner.scan(device)
+        uiState = uiState.copy(scanning = false, services = services, status = "GATT services listed.")
+      } catch (_: SecurityException) {
+        uiState = uiState.copy(scanning = false, status = "Scan failed: Bluetooth permission missing.")
+      } catch (e: Exception) {
+        uiState = uiState.copy(scanning = false, status = "Scan failed: ${e.message ?: "unknown error"}")
+      }
+    }
+  }
+
   fun sync(forceAll: Boolean = false) {
     if (uiState.syncing) return
     uiState = uiState.copy(
       syncing = true,
+      services = emptyList(),
       status = if (forceAll) "Fetching all meter records..." else "Syncing with meter...",
     )
     viewModelScope.launch {
