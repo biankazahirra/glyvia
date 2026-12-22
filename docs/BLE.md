@@ -26,8 +26,8 @@ Status: community reports say it uses the standard Glucose Service. Verify every
 - RACP: all `01 01`, incremental `01 03 01 <N lo> <N hi>` per BLE.md; response parser accepts documented `06 00 <request> <response>` and standard `06 <request> <response>`; response `0x04` and count 0 mean no records.
 - GATT: reads serial `0x2A25` (falls back to device address), enables `0x2A18` and optional `0x2A34` notifications plus `0x2A52` indication, serializes operations, uses timeouts, retries status 133 with backoff.
 - Pairing: Companion Device Manager selection then `createBond()` and wait for bonded state. CDM chooser shows all nearby BLE devices (no name/service filter) and needs Location Services enabled.
-- Background: `CompanionDeviceService` + WorkManager presence sync implemented; observation is registered on app start/after pairing. Whether the meter wakes the app without opening it is UNVERIFIED.
-- Pending real-meter checks: `0x1808` presence, bonding/PIN, 20-record value/time match, bond survives reboot, no duplicates after 3 syncs, HI/LO and reset behavior.
+- Background: `CompanionDeviceService` + WorkManager presence sync implemented; observation is registered on app start/after pairing. UNVERIFIED why it does not run: Owner tested with meter on and app not opened, no sync occurred. Fallback is one-tap sync in app.
+- Verified on real meter (Owner): 20-record values and times match; no duplicates after 3 syncs. Pending: bond survives reboot.
 
 ## Phase 0 throwaway scanner
 
