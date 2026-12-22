@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
@@ -14,6 +16,19 @@ android {
     targetSdk = 36
     versionCode = 1
     versionName = "0.2.0"
+
+    fun cloudProperty(name: String): String {
+      val fromEnv = providers.environmentVariable(name).orNull
+      if (!fromEnv.isNullOrBlank()) return fromEnv
+      val file = rootProject.file("local.properties")
+      if (!file.exists()) return ""
+      val props = Properties()
+      file.inputStream().use { props.load(it) }
+      return props.getProperty(name, "")
+    }
+    fun quoted(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    buildConfigField("String", "SUPABASE_URL", quoted(cloudProperty("SUPABASE_URL")))
+    buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", quoted(cloudProperty("SUPABASE_PUBLISHABLE_KEY")))
   }
 
   buildTypes {
@@ -31,7 +46,7 @@ android {
   buildFeatures {
     compose = true
     aidl = false
-    buildConfig = false
+    buildConfig = true
     shaders = false
   }
 
@@ -72,6 +87,7 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
 
   testImplementation(libs.junit)
+  testImplementation(libs.org.json)
 }
 
 
