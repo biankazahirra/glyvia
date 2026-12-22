@@ -159,7 +159,7 @@ fun CloudScreen(
           )
           state.lastError?.let { error ->
             Text(
-              text = "Last sync failed: $error. Changes stay on this phone and retry when online.",
+              text = "Last sync failed: $error. Changes stay on this phone. Tap Sync now to retry.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.error,
             )

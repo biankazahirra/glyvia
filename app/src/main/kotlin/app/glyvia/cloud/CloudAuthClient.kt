@@ -1,5 +1,7 @@
 package app.glyvia.cloud
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 class CloudAuthClient(
@@ -9,6 +11,7 @@ class CloudAuthClient(
   private val clock: () -> Long = System::currentTimeMillis,
 ) {
   private val base = config.normalizedUrl
+  private val refreshMutex = Mutex()
 
   suspend fun signUp(email: String, password: String): SignUpOutcome {
     val cleanEmail = requireEmail(email)
@@ -36,13 +39,13 @@ class CloudAuthClient(
     return session
   }
 
-  suspend fun ensureFreshSession(): CloudSession? {
-    val session = store.load() ?: return null
-    if (session.expiresAtMillis - clock() > 60_000L) return session
-    return try {
+  suspend fun ensureFreshSession(): CloudSession? = refreshMutex.withLock {
+    val session = store.load() ?: return@withLock null
+    if (session.expiresAtMillis - clock() > 60_000L) return@withLock session
+    try {
       refresh(session)
     } catch (e: CloudAuthException) {
-      if (e.statusCode != null && e.statusCode in 400..499) {
+      if (e.statusCode == 400 || e.statusCode == 401) {
         store.clear()
         null
       } else {

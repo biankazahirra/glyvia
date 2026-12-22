@@ -52,12 +52,25 @@ class RoomCloudStore(
 
   override suspend fun merge(snapshot: CloudSnapshot) {
     db.withTransaction {
+      val plan = CloudMerge.plan(
+        localPens = db.penDao().getAll(),
+        localTargets = db.targetDao().getAll(),
+        remotePens = snapshot.pens,
+        remoteTargets = snapshot.targets,
+      )
       restore.insertPens(snapshot.pens)
+      restore.insertTargets(snapshot.targets)
       restore.insertMeterReadings(snapshot.meterReadings)
       restore.insertManualReadings(snapshot.manualReadings)
       restore.insertInsulinDoses(snapshot.insulinDoses)
       restore.insertEvents(snapshot.events)
-      restore.insertTargets(snapshot.targets)
+      plan.penIdRemap.forEach { (oldId, newId) ->
+        restore.repointDoses(oldId, newId)
+        restore.deletePen(oldId)
+      }
+      plan.targetIdRemap.keys.forEach { oldId -> restore.deleteTarget(oldId) }
+      if (plan.penUpserts.isNotEmpty()) restore.replacePens(plan.penUpserts)
+      if (plan.targetUpserts.isNotEmpty()) restore.replaceTargets(plan.targetUpserts)
     }
   }
 

@@ -57,7 +57,7 @@ class CloudSyncManager(
     } catch (e: CloudNetworkException) {
       return UploadResult.Failed(e.message ?: "Could not reach cloud", retryable = true)
     } catch (e: CloudAuthException) {
-      return UploadResult.Failed(e.message ?: "Sign in failed", retryable = false)
+      return UploadResult.Failed(e.message ?: "Sign in failed", retryable = e.isRetryable())
     } ?: return UploadResult.SignedOut
     return uploadWithSession(session)
   }
@@ -68,7 +68,7 @@ class CloudSyncManager(
     } catch (e: CloudNetworkException) {
       return UploadResult.Failed(e.message ?: "Could not reach cloud", retryable = true)
     } catch (e: CloudAuthException) {
-      return UploadResult.Failed(e.message ?: "Sign in failed", retryable = false)
+      return UploadResult.Failed(e.message ?: "Sign in failed", retryable = e.isRetryable())
     } ?: return UploadResult.SignedOut
     return try {
       val snapshot = fetchSnapshot(session.accessToken)
@@ -82,11 +82,11 @@ class CloudSyncManager(
         uploadWithSession(session)
       }
     } catch (e: CloudRestException) {
-      UploadResult.Failed(e.message ?: "Cloud request failed", retryable = e.statusCode >= 500 || e.statusCode == 408 || e.statusCode == 429)
+      restFailure(e)
     } catch (e: CloudNetworkException) {
       UploadResult.Failed(e.message ?: "Could not reach cloud", retryable = true)
     } catch (e: CloudAuthException) {
-      UploadResult.Failed(e.message ?: "Sign in failed", retryable = false)
+      UploadResult.Failed(e.message ?: "Sign in failed", retryable = e.isRetryable())
     } catch (_: JSONException) {
       UploadResult.Failed("Unexpected cloud response", retryable = false)
     }
@@ -94,33 +94,47 @@ class CloudSyncManager(
 
   private suspend fun uploadWithSession(session: CloudSession): UploadResult {
     var uploaded = 0
-    return try {
-      for (table in CloudTable.entries.sortedBy { it.uploadOrder }) {
-        while (true) {
-          val items = store.pendingOutbox(table.tableName, BATCH_SIZE)
-          if (items.isEmpty()) break
-          val rows = items.mapNotNull { item -> store.loadRow(table, item.entityId, session.userId) }
-          if (rows.isNotEmpty()) rest.upsert(table, rows, session.accessToken)
-          val now = clock()
-          items.forEach { item ->
-            store.removeOutbox(item.entityType, item.entityId)
-            if (table == CloudTable.METER_READINGS) store.markMeterSynced(item.entityId, now)
-          }
-          uploaded += rows.size
-        }
+    var firstFailure: UploadResult.Failed? = null
+    for (table in CloudTable.entries.sortedBy { it.uploadOrder }) {
+      try {
+        uploaded += uploadTable(table, session)
+      } catch (e: CloudRestException) {
+        val failure = restFailure(e)
+        if (e.statusCode == 401 || e.statusCode == 403 || failure.retryable) return failure
+        firstFailure = firstFailure ?: failure
+      } catch (e: CloudNetworkException) {
+        return UploadResult.Failed(e.message ?: "Could not reach cloud", retryable = true)
+      } catch (e: CloudAuthException) {
+        return UploadResult.Failed(e.message ?: "Sign in failed", retryable = e.isRetryable())
       }
-      UploadResult.Success(uploaded)
-    } catch (e: CloudRestException) {
-      UploadResult.Failed(
-        e.message ?: "Cloud request failed",
-        retryable = e.statusCode >= 500 || e.statusCode == 408 || e.statusCode == 429,
-      )
-    } catch (e: CloudNetworkException) {
-      UploadResult.Failed(e.message ?: "Could not reach cloud", retryable = true)
-    } catch (e: CloudAuthException) {
-      UploadResult.Failed(e.message ?: "Sign in failed", retryable = false)
     }
+    return firstFailure ?: UploadResult.Success(uploaded)
   }
+
+  private suspend fun uploadTable(table: CloudTable, session: CloudSession): Int {
+    var uploaded = 0
+    while (true) {
+      val items = store.pendingOutbox(table.tableName, BATCH_SIZE)
+      if (items.isEmpty()) break
+      val rows = items.mapNotNull { item -> store.loadRow(table, item.entityId, session.userId) }
+      if (rows.isNotEmpty()) rest.upsert(table, rows, session.accessToken)
+      val now = clock()
+      items.forEach { item ->
+        store.removeOutbox(item.entityType, item.entityId)
+        if (table == CloudTable.METER_READINGS) store.markMeterSynced(item.entityId, now)
+      }
+      uploaded += rows.size
+    }
+    return uploaded
+  }
+
+  private fun restFailure(e: CloudRestException): UploadResult.Failed = UploadResult.Failed(
+    e.message ?: "Cloud request failed",
+    retryable = e.statusCode >= 500 || e.statusCode == 408 || e.statusCode == 429,
+  )
+
+  private fun CloudAuthException.isRetryable(): Boolean =
+    statusCode == null || statusCode >= 500 || statusCode == 408 || statusCode == 429
 
   private suspend fun fetchSnapshot(accessToken: String): CloudSnapshot = CloudSnapshot(
     meterReadings = rest.fetch(CloudTable.METER_READINGS, accessToken).map(CloudWire::meterReadingFromJson),

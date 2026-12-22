@@ -35,20 +35,27 @@ begin
   raise exception 'not ok - expected error: %', descr;
 end $$;
 
-select '1..52';
+select '1..55';
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-000000000001', 'owner@test.local'),
   ('00000000-0000-0000-0000-000000000002', 'viewer@test.local'),
   ('00000000-0000-0000-0000-000000000003', 'revoked@test.local'),
-  ('00000000-0000-0000-0000-000000000004', 'stranger@test.local');
+  ('00000000-0000-0000-0000-000000000004', 'stranger@test.local'),
+  ('00000000-0000-0000-0000-000000000005', 'other@test.local');
 
 insert into public.pens (id, owner_id, created_at, updated_at, name, kind, step, active)
-values (
-  '30000000-0000-0000-0000-000000000001',
-  '00000000-0000-0000-0000-000000000001',
-  1, 1, 'Levemir', 'basal', 1, true
-);
+values
+  (
+    '30000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000001',
+    1, 1, 'Levemir', 'basal', 1, true
+  ),
+  (
+    '30000000-0000-0000-0000-000000000002',
+    '00000000-0000-0000-0000-000000000005',
+    1, 1, 'Other', 'basal', 1, true
+  );
 
 insert into public.meter_readings (
   id, owner_id, created_at, updated_at, meter_serial, sequence_number, meter_time,
@@ -177,6 +184,29 @@ select pg_temp.ok(
   $$) = 1,
   'owner deletes own manual reading'
 );
+
+select pg_temp.ok(
+  pg_temp.affected($$
+    insert into public.insulin_doses (id, owner_id, created_at, updated_at, pen_id, units, purpose, taken_at)
+    values ('40000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 2, 2,
+            '30000000-0000-0000-0000-000000000001', 2, 'meal', 2200)
+  $$) = 1,
+  'owner inserts own insulin dose'
+);
+
+select pg_temp.ok(
+  pg_temp.affected($$
+    delete from public.insulin_doses
+    where id = '40000000-0000-0000-0000-000000000002'
+  $$) = 1,
+  'owner deletes own insulin dose'
+);
+
+select pg_temp.expect_error($$
+  insert into public.insulin_doses (id, owner_id, created_at, updated_at, pen_id, units, purpose, taken_at)
+  values ('40000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 2, 2,
+          '30000000-0000-0000-0000-000000000002', 2, 'meal', 2300)
+$$, 'owner cannot insert dose with another user''s pen');
 
 select pg_temp.expect_error($$
   update public.meter_readings set mg_dl = 999

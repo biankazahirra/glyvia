@@ -4,6 +4,12 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -168,6 +174,51 @@ class CloudAuthClientTest {
 
     assertNull(refreshed)
     assertNull(store.load())
+  }
+
+  @Test
+  fun ensureFreshSessionSerializesConcurrentRefresh() = runBlocking {
+    store.save(CloudSession("user-1", "bian@example.com", "old-access", "refresh-1", now - 1))
+    val calls = AtomicInteger()
+    val firstStarted = CountDownLatch(1)
+    val http = object : CloudHttp {
+      override fun execute(method: String, url: String, headers: Map<String, String>, body: String?): HttpResult {
+        val call = calls.incrementAndGet()
+        firstStarted.countDown()
+        if (call == 1) Thread.sleep(200)
+        return HttpResult(
+          200,
+          """{"access_token":"new-$call","refresh_token":"refresh-$call","expires_at":4000,"user":{"id":"user-1","email":"bian@example.com"}}""",
+        )
+      }
+    }
+    val concurrent = CloudAuthClient(CloudConfig("https://example.supabase.co", "sb_publishable_test"), http, store) { now }
+
+    val first = async(Dispatchers.Default) { concurrent.ensureFreshSession() }
+    assertTrue(firstStarted.await(2, TimeUnit.SECONDS))
+    val second = async(Dispatchers.Default) { concurrent.ensureFreshSession() }
+    val results = awaitAll(first, second)
+
+    assertEquals(1, calls.get())
+    assertEquals("new-1", results[0]?.accessToken)
+    assertEquals("new-1", results[1]?.accessToken)
+  }
+
+  @Test
+  fun ensureFreshSessionPreservesSessionOnRateLimit() = runBlocking {
+    val expired = CloudSession("user-1", "bian@example.com", "old-access", "refresh-1", now - 1)
+    store.save(expired)
+    val http = object : CloudHttp {
+      override fun execute(method: String, url: String, headers: Map<String, String>, body: String?): HttpResult =
+        HttpResult(429, """{"error_description":"Too many requests"}""")
+    }
+    val limited = CloudAuthClient(CloudConfig("https://example.supabase.co", "sb_publishable_test"), http, store) { now }
+
+    val error = runCatching { limited.ensureFreshSession() }.exceptionOrNull()
+
+    assertTrue(error is CloudAuthException)
+    assertEquals(429, (error as CloudAuthException).statusCode)
+    assertEquals(expired, store.load())
   }
 
   @Test

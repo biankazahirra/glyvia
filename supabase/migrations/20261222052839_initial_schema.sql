@@ -178,7 +178,14 @@ create policy pens_viewer_select on public.pens
 create policy insulin_doses_owner_all on public.insulin_doses
   for all to authenticated
   using (owner_id = (select auth.uid()))
-  with check (owner_id = (select auth.uid()));
+  with check (
+    owner_id = (select auth.uid())
+    and exists (
+      select 1 from public.pens p
+      where p.id = insulin_doses.pen_id
+        and p.owner_id = (select auth.uid())
+    )
+  );
 
 create policy insulin_doses_viewer_select on public.insulin_doses
   for select to authenticated

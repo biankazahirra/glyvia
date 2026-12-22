@@ -259,6 +259,21 @@ interface CloudRestoreDao {
 
   @Query("DELETE FROM targets")
   suspend fun clearTargets()
+
+  @Query("UPDATE insulin_doses SET pen_id = :newPenId WHERE pen_id = :oldPenId")
+  suspend fun repointDoses(oldPenId: String, newPenId: String): Int
+
+  @Query("DELETE FROM pens WHERE id = :id")
+  suspend fun deletePen(id: String): Int
+
+  @Query("DELETE FROM targets WHERE id = :id")
+  suspend fun deleteTarget(id: String): Int
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun replacePens(pens: List<PenEntity>): List<Long>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun replaceTargets(targets: List<TargetEntity>): List<Long>
 }
 
 

@@ -31,6 +31,7 @@ class CloudSyncManagerTest {
   private var remote: (String) -> String = { "[]" }
   private var postStatus = 201
   private var postBody = ""
+  private var postHandler: (String) -> Pair<Int, String> = { postStatus to postBody }
   private val owner = "user-1"
   private val session = CloudSession(owner, "bian@example.com", "access-1", "refresh-1", 9_999_999_999_999L)
   private lateinit var store: FakeStore
@@ -55,9 +56,10 @@ class CloudSyncManagerTest {
     val body = exchange.requestBody.bufferedReader().use { it.readText() }
     captured += Captured(exchange.requestMethod, exchange.requestURI.path, exchange.requestURI.query, body)
     if (exchange.requestMethod == "POST") {
-      val bytes = postBody.toByteArray()
+      val (status, responseBody) = postHandler(exchange.requestURI.path)
+      val bytes = responseBody.toByteArray()
       exchange.responseHeaders.add("Content-Type", "application/json")
-      exchange.sendResponseHeaders(postStatus, bytes.size.toLong())
+      exchange.sendResponseHeaders(status, bytes.size.toLong())
       exchange.responseBody.use { it.write(bytes) }
     } else {
       val table = exchange.requestURI.path.substringAfterLast("/")
@@ -127,6 +129,34 @@ class CloudSyncManagerTest {
 
     assertEquals(UploadResult.Failed("temporary outage", retryable = true), result)
     assertEquals(1, store.outbox.size)
+  }
+
+  @Test
+  fun nonRetryableTableFailureDoesNotBlockLaterTables() = runBlocking {
+    store.localRows[CloudTable.PENS to "p1"] = JSONObject().put("id", "p1").put("owner_id", owner)
+    store.localRows[CloudTable.TARGETS to "t1"] = JSONObject().put("id", "t1").put("owner_id", owner)
+    store.outbox += OutboxEntity("pens", "p1", 1)
+    store.outbox += OutboxEntity("targets", "t1", 2)
+    postHandler = { path ->
+      if (path.endsWith("/pens")) 400 to """{"message":"invalid pen"}""" else 201 to ""
+    }
+
+    val result = manager.uploadPending()
+
+    assertEquals(UploadResult.Failed("invalid pen", retryable = false), result)
+    assertEquals(listOf("pens"), store.outbox.map { it.entityType })
+    assertTrue(captured.any { it.method == "POST" && it.path == "/rest/v1/targets" })
+  }
+
+  @Test
+  fun rateLimitedSessionIsRetryable() = runBlocking {
+    val limited = CloudSyncManager(
+      store,
+      CloudRestClient(CloudConfig("http://127.0.0.1:${server.address.port}", "key"), UrlConnectionCloudHttp()),
+      { throw CloudAuthException("Too many requests", 429) },
+    )
+
+    assertEquals(UploadResult.Failed("Too many requests", retryable = true), limited.uploadPending())
   }
 
   @Test
