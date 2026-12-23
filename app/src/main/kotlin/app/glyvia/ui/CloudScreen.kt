@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,6 +32,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -42,15 +46,21 @@ fun CloudScreen(
   onSignOut: () -> Unit,
   onSyncNow: () -> Unit,
   onRefresh: () -> Unit,
+  onCreateInvite: () -> Unit,
+  onRevokeViewer: () -> Unit,
+  onAcceptInvite: (String) -> Unit,
 ) {
   var email by remember { mutableStateOf("") }
   var password by remember { mutableStateOf("") }
+  var inviteInput by remember { mutableStateOf("") }
+  var confirmRevoke by remember { mutableStateOf(false) }
 
   LaunchedEffect(Unit) { onRefresh() }
   LaunchedEffect(state.email) {
     if (state.email != null) {
       email = ""
       password = ""
+      inviteInput = ""
     }
   }
 
@@ -61,10 +71,20 @@ fun CloudScreen(
       .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("\u2039 Back") }
-    Text("Cloud", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+    if (!state.viewerMode) {
+      TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("\u2039 Back") }
+    }
     Text(
-      text = "Back up and restore your Glyvia data with your own Supabase project.",
+      text = if (state.viewerMode) "Viewer account" else "Cloud",
+      style = MaterialTheme.typography.headlineMedium,
+      fontWeight = FontWeight.ExtraBold,
+    )
+    Text(
+      text = if (state.viewerMode) {
+        "This phone shows data the Owner shares with you. It cannot change the Owner's records."
+      } else {
+        "Back up and restore your Glyvia data with your own Supabase project."
+      },
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -82,7 +102,7 @@ fun CloudScreen(
       }
 
       state.email == null -> {
-        SectionCard(title = "Sign in to back up") {
+        SectionCard(title = "Sign in") {
           Text(
             "Use your Supabase account email and password. Offline logging keeps working without signing in.",
             style = MaterialTheme.typography.bodySmall,
@@ -121,6 +141,11 @@ fun CloudScreen(
           ) {
             Text("Create account", style = MaterialTheme.typography.labelLarge)
           }
+          Text(
+            "Viewer: create an account, sign in, then enter the invite code from the Owner.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
       }
 
@@ -128,7 +153,11 @@ fun CloudScreen(
         SectionCard(title = "Account") {
           Text(state.email ?: "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
           Text(
-            "This phone uses this Owner account for backup and restore.",
+            if (state.viewerMode) {
+              "This account is a read-only Viewer on this phone."
+            } else {
+              "This account is in Owner mode on this phone for backup, restore and sharing."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -142,41 +171,185 @@ fun CloudScreen(
           }
         }
 
-        SectionCard(title = "Sync") {
-          Text(
-            text = if (state.pendingCount == 0) {
-              "All changes uploaded."
+        if (state.viewerMode) {
+          SectionCard(title = "Viewer mode") {
+            if (state.accessRevoked) {
+              Text(
+                "The Owner revoked access. Cached shared data was removed. Enter a new invite code from the Owner to reconnect.",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.error,
+              )
             } else {
-              "${state.pendingCount} ${if (state.pendingCount == 1) "change" else "changes"} waiting to upload."
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
+              Text(
+                "Shared data is read-only on this phone. Pull the latest records with Refresh data.",
+                style = MaterialTheme.typography.bodyMedium,
+              )
+            }
+            Text(
+              "Fingerstick data cannot detect lows between checks or during sleep.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+
+          if (state.accessRevoked) {
+            AcceptInviteCard(
+              inviteInput = inviteInput,
+              onInviteInputChange = { inviteInput = it },
+              busy = state.busy,
+              onAcceptInvite = { onAcceptInvite(inviteInput) },
+            )
+          }
+
+          SectionCard(title = "Viewer data") {
+            Text(
+              text = "Last synced: ${state.lastSyncAt?.let { formatDateTime(it) } ?: "not yet"}",
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+            state.lastError?.let { error ->
+              Text(
+                text = "Last refresh failed: $error. Showing cached data.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+              )
+            }
+            GlyviaButton(
+              text = "Refresh data",
+              onClick = onSyncNow,
+              modifier = Modifier.fillMaxWidth(),
+              enabled = !state.busy,
+            )
+          }
+        } else {
+          SectionCard(title = "Sharing") {
+            Text(
+              "Invite one Viewer to see readings, insulin, carbs, shared notes and the emergency card. A Viewer cannot edit your data.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            when {
+              state.activeShareId != null -> {
+                Text(
+                  "Viewer connected.",
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+                )
+                Text(
+                  "This Viewer can read your shared data until you revoke access.",
+                  style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedButton(
+                  onClick = { confirmRevoke = true },
+                  enabled = !state.busy,
+                  shape = RoundedCornerShape(50),
+                  colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                ) {
+                  Text("Revoke Viewer access", style = MaterialTheme.typography.labelLarge)
+                }
+              }
+              state.inviteCode != null -> {
+                Text(
+                  "Invite code",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SelectionContainer {
+                  Text(
+                    text = state.inviteCode ?: "",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                  )
+                }
+                Text(
+                  "Give this code to your Viewer once. It works one time. Creating a new code cancels this one.",
+                  style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedButton(
+                  onClick = onCreateInvite,
+                  enabled = !state.busy,
+                  shape = RoundedCornerShape(50),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                ) {
+                  Text("New code", style = MaterialTheme.typography.labelLarge)
+                }
+              }
+              else -> {
+                Text(
+                  if (state.hasRevokedShare) {
+                    "Viewer access was revoked. Create a new code to invite again."
+                  } else {
+                    "No Viewer connected."
+                  },
+                  style = MaterialTheme.typography.bodyMedium,
+                  fontWeight = FontWeight.SemiBold,
+                )
+                GlyviaButton(
+                  text = "Create invite code",
+                  onClick = onCreateInvite,
+                  modifier = Modifier.fillMaxWidth(),
+                  enabled = !state.busy,
+                )
+              }
+            }
+            state.sharingError?.let { error ->
+              Text(
+                text = "Sharing: $error",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+              )
+            }
+            TextButton(onClick = onRefresh, enabled = !state.busy, modifier = Modifier.heightIn(min = 48.dp)) {
+              Text("Refresh status")
+            }
+          }
+
+          AcceptInviteCard(
+            inviteInput = inviteInput,
+            onInviteInputChange = { inviteInput = it },
+            busy = state.busy,
+            onAcceptInvite = { onAcceptInvite(inviteInput) },
           )
+
+          SectionCard(title = "Sync") {
+            Text(
+              text = if (state.pendingCount == 0) {
+                "All changes uploaded."
+              } else {
+                "${state.pendingCount} ${if (state.pendingCount == 1) "change" else "changes"} waiting to upload."
+              },
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              text = state.lastSyncAt?.let { "Last sync: ${formatDateTime(it)}" } ?: "Last sync: not yet",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            state.lastError?.let { error ->
+              Text(
+                text = "Last sync failed: $error. Changes stay on this phone. Tap Sync now to retry.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+              )
+            }
+            GlyviaButton(
+              text = "Sync now",
+              onClick = onSyncNow,
+              modifier = Modifier.fillMaxWidth(),
+              enabled = !state.busy,
+            )
+          }
+
           Text(
-            text = state.lastSyncAt?.let { "Last sync: ${formatDateTime(it)}" } ?: "Last sync: not yet",
+            text = "Cloud sync needs a network connection. Offline logs stay on this phone and upload later.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          state.lastError?.let { error ->
-            Text(
-              text = "Last sync failed: $error. Changes stay on this phone. Tap Sync now to retry.",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.error,
-            )
-          }
-          GlyviaButton(
-            text = "Sync now",
-            onClick = onSyncNow,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !state.busy,
-          )
         }
-
-        Text(
-          text = "Cloud sync needs a network connection. Offline logs stay on this phone and upload later.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
       }
     }
 
@@ -207,6 +380,63 @@ fun CloudScreen(
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
       )
+    }
+  }
+
+  if (confirmRevoke) {
+    AlertDialog(
+      onDismissRequest = { confirmRevoke = false },
+      title = { Text("Revoke Viewer access?") },
+      text = {
+        Text("The Viewer will lose access when their app next refreshes. They can only return with a new invite code.")
+      },
+      confirmButton = {
+        TextButton(onClick = {
+          confirmRevoke = false
+          onRevokeViewer()
+        }) {
+          Text("Revoke", color = MaterialTheme.colorScheme.error)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { confirmRevoke = false }) { Text("Cancel") }
+      },
+    )
+  }
+}
+
+@Composable
+private fun AcceptInviteCard(
+  inviteInput: String,
+  onInviteInputChange: (String) -> Unit,
+  busy: Boolean,
+  onAcceptInvite: () -> Unit,
+) {
+  SectionCard(title = "Have an invite code?") {
+    Text(
+      "To use this phone as a read-only Viewer, sign in or create the Viewer's account, then enter the one-time code from the Owner. Entering a code switches this phone to Viewer mode.",
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedTextField(
+      value = inviteInput,
+      onValueChange = onInviteInputChange,
+      label = { Text("Invite code") },
+      modifier = Modifier.fillMaxWidth(),
+      enabled = !busy,
+      singleLine = true,
+      keyboardOptions = KeyboardOptions(
+        capitalization = KeyboardCapitalization.Characters,
+        keyboardType = KeyboardType.Text,
+      ),
+    )
+    OutlinedButton(
+      onClick = onAcceptInvite,
+      enabled = !busy,
+      shape = RoundedCornerShape(50),
+      modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+    ) {
+      Text("Accept invite as Viewer", style = MaterialTheme.typography.labelLarge)
     }
   }
 }

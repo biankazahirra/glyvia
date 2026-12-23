@@ -13,6 +13,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,8 +22,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import app.glyvia.domain.EventType
 
-private enum class MainTab(val label: String) { HOME("Home"), INSULIN("Insulin"), CONTEXT("Context"), HISTORY("History") }
+private enum class MainTab(val label: String) {
+  HOME("Home"),
+  INSULIN("Insulin"),
+  CONTEXT("Context"),
+  HISTORY("History"),
+  VIEWER("Viewer"),
+  EMERGENCY("Emergency"),
+  CLOUD("Cloud"),
+}
 private enum class SubScreen { CONNECT, REMINDERS, CLOUD }
+
+private val ownerTabs = listOf(MainTab.HOME, MainTab.INSULIN, MainTab.CONTEXT, MainTab.HISTORY)
+private val viewerTabs = listOf(MainTab.VIEWER, MainTab.EMERGENCY, MainTab.CLOUD)
 
 @Composable
 fun GlyviaAppUi(
@@ -30,8 +42,15 @@ fun GlyviaAppUi(
   onPairMeter: () -> Unit,
 ) {
   val state = viewModel.uiState
+  val viewerMode = state.cloud.viewerMode
   var tab by remember { mutableStateOf(MainTab.HOME) }
   var subScreen by remember { mutableStateOf<SubScreen?>(null) }
+
+  LaunchedEffect(viewerMode) {
+    val tabs = if (viewerMode) viewerTabs else ownerTabs
+    if (tab !in tabs) tab = tabs.first()
+    subScreen = null
+  }
 
   val activeLowFlow = state.lowFlow
   if (activeLowFlow != null) {
@@ -90,15 +109,7 @@ fun GlyviaAppUi(
     }
     SubScreen.CLOUD -> {
       Surface(modifier = Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
-        CloudScreen(
-          state = state.cloud,
-          onBack = { subScreen = null },
-          onSignIn = { email, password -> viewModel.cloudSignIn(email, password) },
-          onSignUp = { email, password -> viewModel.cloudSignUp(email, password) },
-          onSignOut = { viewModel.cloudSignOut() },
-          onSyncNow = { viewModel.cloudSyncNow() },
-          onRefresh = { viewModel.refreshCloudState() },
-        )
+        GlyviaCloudScreen(state = state, viewModel = viewModel, onBack = { subScreen = null })
       }
       return
     }
@@ -109,7 +120,8 @@ fun GlyviaAppUi(
     containerColor = MaterialTheme.colorScheme.background,
     bottomBar = {
       NavigationBar {
-        MainTab.entries.forEach { option ->
+        val tabs = if (viewerMode) viewerTabs else ownerTabs
+        tabs.forEach { option ->
           val selected = tab == option
           NavigationBarItem(
             selected = selected,
@@ -179,9 +191,42 @@ fun GlyviaAppUi(
           onEditManual = { id, mgDl, measuredAt -> viewModel.editManualReading(id, mgDl, measuredAt) },
           onVoidManual = { viewModel.voidManualReading(it) },
         )
+        MainTab.VIEWER -> ViewerScreen(
+          state = state,
+          onRefresh = { viewModel.viewerRefresh() },
+        )
+        MainTab.EMERGENCY -> ViewerEmergencyScreen(
+          state = state,
+          onRefresh = { viewModel.viewerRefresh() },
+        )
+        MainTab.CLOUD -> GlyviaCloudScreen(
+          state = state,
+          viewModel = viewModel,
+          onBack = { tab = MainTab.VIEWER },
+        )
       }
     }
   }
+}
+
+@Composable
+private fun GlyviaCloudScreen(
+  state: GlyviaUiState,
+  viewModel: GlyviaViewModel,
+  onBack: () -> Unit,
+) {
+  CloudScreen(
+    state = state.cloud,
+    onBack = onBack,
+    onSignIn = { email, password -> viewModel.cloudSignIn(email, password) },
+    onSignUp = { email, password -> viewModel.cloudSignUp(email, password) },
+    onSignOut = { viewModel.cloudSignOut() },
+    onSyncNow = { viewModel.cloudSyncNow() },
+    onRefresh = { viewModel.refreshCloudState() },
+    onCreateInvite = { viewModel.cloudCreateInvite() },
+    onRevokeViewer = { viewModel.cloudRevokeViewer() },
+    onAcceptInvite = { code -> viewModel.cloudAcceptInvite(code) },
+  )
 }
 
 

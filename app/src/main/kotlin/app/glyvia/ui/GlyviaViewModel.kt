@@ -16,8 +16,10 @@ import app.glyvia.ble.MeterSyncManager
 import app.glyvia.cloud.CloudAuthException
 import app.glyvia.cloud.CloudNetworkException
 import app.glyvia.cloud.CloudRestException
+import app.glyvia.cloud.CloudSession
 import app.glyvia.cloud.SignUpOutcome
 import app.glyvia.cloud.UploadResult
+import app.glyvia.cloud.ViewerSyncResult
 import app.glyvia.data.EventEntity
 import app.glyvia.data.GlyviaRepository
 import app.glyvia.data.MeterSyncStateEntity
@@ -52,6 +54,13 @@ data class CloudUiState(
   val pendingCount: Int = 0,
   val lastSyncAt: Long? = null,
   val lastError: String? = null,
+  val viewerMode: Boolean = false,
+  val viewerOwnerId: String? = null,
+  val accessRevoked: Boolean = false,
+  val inviteCode: String? = null,
+  val activeShareId: String? = null,
+  val hasRevokedShare: Boolean = false,
+  val sharingError: String? = null,
 )
 
 data class GlyviaUiState(
@@ -95,9 +104,12 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
   private val repository: GlyviaRepository = app.container.repository
   private val cloudAuth = app.container.cloudAuth
   private val cloudConfig = app.container.cloudConfig
+  private val cloudSharing = app.container.cloudSharing
   private val cloudSyncManager = app.container.cloudSyncManager
   private val cloudStatusStore = app.container.cloudStatusStore
   private val cloudSessionStore = app.container.cloudSessionStore
+  private val sharingStore = app.container.sharingStore
+  private val viewerSyncManager = app.container.viewerSyncManager
   private val association = MeterAssociation(application)
   private val scanner = GattServiceScanner(application)
   private var dismissedLowIds = mutableSetOf<String>()
@@ -107,13 +119,21 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
     GlyviaUiState(
       paired = association.associatedMac() != null,
       reminders = ReminderScheduler.settings(application),
+      cloud = CloudUiState(
+        viewerMode = sharingStore.viewerOwnerId() != null,
+        viewerOwnerId = sharingStore.viewerOwnerId(),
+      ),
     ),
   )
     private set
 
   init {
-    viewModelScope.launch {
-      repository.ensureSeeded()
+    if (sharingStore.viewerOwnerId() == null) {
+      viewModelScope.launch {
+        repository.ensureSeeded()
+        uiState = uiState.copy(ready = true)
+      }
+    } else {
       uiState = uiState.copy(ready = true)
     }
     viewModelScope.launch {
@@ -155,14 +175,41 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
   fun refreshCloudState() {
     viewModelScope.launch {
       val session = withContext(Dispatchers.IO) { cloudSessionStore.load() }
+      val storedViewer = sharingStore.viewerOwnerId()
       uiState = uiState.copy(
         cloud = uiState.cloud.copy(
           configured = cloudConfig.isConfigured,
           email = session?.email,
           lastSyncAt = cloudStatusStore.lastSyncAt,
           lastError = cloudStatusStore.lastError,
+          viewerMode = storedViewer != null,
+          viewerOwnerId = storedViewer,
+          accessRevoked = if (storedViewer == null) false else uiState.cloud.accessRevoked,
         ),
       )
+      if (cloudConfig.isConfigured && session != null) {
+        if (storedViewer != null) launchViewerRefresh(silent = true) else refreshOwnerSharing()
+      }
+    }
+  }
+
+  private fun refreshOwnerSharing() {
+    viewModelScope.launch {
+      try {
+        val session = withContext(Dispatchers.IO) { cloudAuth.ensureFreshSession() } ?: return@launch
+        val state = withContext(Dispatchers.IO) { cloudSharing.fetchOwnerSharing(session) }
+        uiState = uiState.copy(
+          cloud = uiState.cloud.copy(
+            inviteCode = state.pendingInviteCode,
+            activeShareId = state.activeShareId,
+            hasRevokedShare = state.hasRevokedShare,
+            sharingError = null,
+          ),
+        )
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        uiState = uiState.copy(cloud = uiState.cloud.copy(sharingError = cloudMessage(e)))
+      }
     }
   }
 
@@ -173,8 +220,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
       try {
         val session = withContext(Dispatchers.IO) { cloudAuth.signIn(email, password) }
         uiState = uiState.copy(cloud = uiState.cloud.copy(email = session.email))
-        val result = withContext(Dispatchers.IO) { cloudSyncManager.reconcileAfterSignIn() }
-        finishCloudSync(result, "Signed in.")
+        completeSignIn(session, "Signed in.")
       } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
         failCloud(e)
@@ -199,8 +245,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
           }
           is SignUpOutcome.SignedIn -> {
             uiState = uiState.copy(cloud = uiState.cloud.copy(email = outcome.session.email))
-            val result = withContext(Dispatchers.IO) { cloudSyncManager.reconcileAfterSignIn() }
-            finishCloudSync(result, "Account created.")
+            completeSignIn(outcome.session, "Account created.")
           }
         }
       } catch (e: Exception) {
@@ -210,18 +255,74 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  private suspend fun completeSignIn(session: CloudSession, successMessage: String) {
+    val storedViewer = sharingStore.viewerOwnerId()
+    val viewerOwner = try {
+      withContext(Dispatchers.IO) { cloudSharing.activeViewerOwner(session) }
+    } catch (e: Exception) {
+      if (e is kotlinx.coroutines.CancellationException) throw e
+      if (storedViewer != null) null else {
+        failCloud(e)
+        return
+      }
+    }
+    if (viewerOwner != null || storedViewer != null) {
+      val ownerId = viewerOwner ?: storedViewer!!
+      if (viewerOwner != null) sharingStore.setViewer(viewerOwner)
+      clearLowFlowForViewer()
+      uiState = uiState.copy(
+        cloud = uiState.cloud.copy(
+          email = session.email,
+          viewerMode = true,
+          viewerOwnerId = ownerId,
+          accessRevoked = false,
+          inviteCode = null,
+          activeShareId = null,
+          hasRevokedShare = false,
+          sharingError = null,
+        ),
+      )
+      val result = withContext(Dispatchers.IO) { viewerSyncManager.refresh() }
+      finishViewerSync(result, successMessage)
+    } else {
+      uiState = uiState.copy(cloud = uiState.cloud.copy(viewerMode = false, viewerOwnerId = null))
+      val result = withContext(Dispatchers.IO) { cloudSyncManager.reconcileAfterSignIn() }
+      finishCloudSync(result, successMessage)
+      if (result is UploadResult.Success) refreshOwnerSharing()
+    }
+  }
+
   fun cloudSignOut() {
     if (uiState.cloud.busy) return
+    val wasViewer = uiState.cloud.viewerMode || sharingStore.viewerOwnerId() != null
     uiState = uiState.copy(cloud = uiState.cloud.copy(busy = true, message = null, error = null))
     viewModelScope.launch {
       try {
         withContext(Dispatchers.IO) { cloudAuth.signOut() }
+        if (wasViewer) {
+          withContext(Dispatchers.IO) {
+            viewerSyncManager.clearCache()
+            sharingStore.clearViewer()
+          }
+          repository.ensureSeeded()
+        }
         uiState = uiState.copy(
           cloud = uiState.cloud.copy(
             busy = false,
             email = null,
-            message = "Signed out. Local data stays on this phone.",
+            message = if (wasViewer) {
+              "Signed out. Cached Viewer data was cleared."
+            } else {
+              "Signed out. Local data stays on this phone."
+            },
             error = null,
+            viewerMode = false,
+            viewerOwnerId = null,
+            accessRevoked = false,
+            inviteCode = null,
+            activeShareId = null,
+            hasRevokedShare = false,
+            sharingError = null,
           ),
         )
       } catch (e: Exception) {
@@ -236,12 +337,193 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
     uiState = uiState.copy(cloud = uiState.cloud.copy(busy = true, message = null, error = null))
     viewModelScope.launch {
       try {
-        val result = withContext(Dispatchers.IO) { cloudSyncManager.reconcileAfterSignIn() }
-        finishCloudSync(result, "Sync complete.")
+        if (uiState.cloud.viewerMode) {
+          val result = withContext(Dispatchers.IO) { viewerSyncManager.refresh() }
+          finishViewerSync(result, "Viewer data updated.")
+        } else {
+          val result = withContext(Dispatchers.IO) { cloudSyncManager.reconcileAfterSignIn() }
+          finishCloudSync(result, "Sync complete.")
+          if (result is UploadResult.Success) refreshOwnerSharing()
+        }
       } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
         failCloud(e)
       }
+    }
+  }
+
+  fun cloudCreateInvite() {
+    if (uiState.cloud.busy) return
+    uiState = uiState.copy(cloud = uiState.cloud.copy(busy = true, message = null, error = null))
+    viewModelScope.launch {
+      try {
+        val session = withContext(Dispatchers.IO) { cloudAuth.ensureFreshSession() }
+        if (session == null) {
+          uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in to create an invite code."))
+          return@launch
+        }
+        val code = withContext(Dispatchers.IO) { cloudSharing.createInvite(session) }
+        val sharing = withContext(Dispatchers.IO) { cloudSharing.fetchOwnerSharing(session) }
+        uiState = uiState.copy(
+          cloud = uiState.cloud.copy(
+            busy = false,
+            message = "Invite code created. Give it to your Viewer.",
+            error = null,
+            inviteCode = sharing.pendingInviteCode ?: code,
+            activeShareId = sharing.activeShareId,
+            hasRevokedShare = sharing.hasRevokedShare,
+            sharingError = null,
+          ),
+        )
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        failCloud(e)
+      }
+    }
+  }
+
+  fun cloudRevokeViewer() {
+    val shareId = uiState.cloud.activeShareId ?: return
+    if (uiState.cloud.busy) return
+    uiState = uiState.copy(cloud = uiState.cloud.copy(busy = true, message = null, error = null))
+    viewModelScope.launch {
+      try {
+        val session = withContext(Dispatchers.IO) { cloudAuth.ensureFreshSession() }
+          ?: run {
+            uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in to revoke Viewer access."))
+            return@launch
+          }
+        withContext(Dispatchers.IO) { cloudSharing.revokeShare(session, shareId) }
+        uiState = uiState.copy(
+          cloud = uiState.cloud.copy(
+            busy = false,
+            message = "Viewer access revoked.",
+            error = null,
+            inviteCode = null,
+            activeShareId = null,
+            hasRevokedShare = true,
+            sharingError = null,
+          ),
+        )
+        refreshOwnerSharing()
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        failCloud(e)
+      }
+    }
+  }
+
+  fun cloudAcceptInvite(code: String) {
+    if (uiState.cloud.busy) return
+    val cleanCode = code.trim()
+    if (cleanCode.isEmpty()) {
+      uiState = uiState.copy(cloud = uiState.cloud.copy(error = "Enter the invite code from the Owner."))
+      return
+    }
+    uiState = uiState.copy(cloud = uiState.cloud.copy(busy = true, message = null, error = null))
+    viewModelScope.launch {
+      try {
+        val session = withContext(Dispatchers.IO) { cloudAuth.ensureFreshSession() }
+        if (session == null) {
+          uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in to accept an invite code."))
+          return@launch
+        }
+        val ownerId = withContext(Dispatchers.IO) { cloudSharing.redeemInvite(session, cleanCode) }
+        withContext(Dispatchers.IO) { sharingStore.setViewer(ownerId) }
+        clearLowFlowForViewer()
+        uiState = uiState.copy(
+          cloud = uiState.cloud.copy(
+            viewerMode = true,
+            viewerOwnerId = ownerId,
+            accessRevoked = false,
+            inviteCode = null,
+            activeShareId = null,
+            hasRevokedShare = false,
+            sharingError = null,
+          ),
+        )
+        val result = withContext(Dispatchers.IO) { viewerSyncManager.refresh() }
+        finishViewerSync(result, "Invite accepted. Viewer mode is on.")
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        failCloud(e)
+      }
+    }
+  }
+
+  fun viewerRefresh() {
+    if (uiState.cloud.busy) return
+    uiState = uiState.copy(cloud = uiState.cloud.copy(busy = true, message = null, error = null))
+    launchViewerRefresh(silent = false)
+  }
+
+  private fun launchViewerRefresh(silent: Boolean) {
+    if (silent && uiState.cloud.busy) return
+    viewModelScope.launch {
+      try {
+        val result = withContext(Dispatchers.IO) { viewerSyncManager.refresh() }
+        finishViewerSync(result, if (silent) "" else "Viewer data updated.")
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        failCloud(e)
+      }
+    }
+  }
+
+  private fun finishViewerSync(result: ViewerSyncResult, successMessage: String) {
+    val now = System.currentTimeMillis()
+    when (result) {
+      is ViewerSyncResult.Success -> {
+        cloudStatusStore.recordSuccess(now)
+        uiState = uiState.copy(
+          cloud = uiState.cloud.copy(
+            busy = false,
+            message = successMessage.takeIf { it.isNotBlank() },
+            error = null,
+            lastSyncAt = now,
+            lastError = null,
+            viewerMode = true,
+            accessRevoked = false,
+            sharingError = null,
+          ),
+        )
+      }
+      ViewerSyncResult.SignedOut -> {
+        uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in to sync."))
+      }
+      ViewerSyncResult.Revoked -> {
+        cloudStatusStore.recordError("Viewer access revoked")
+        uiState = uiState.copy(
+          cloud = uiState.cloud.copy(
+            busy = false,
+            message = null,
+            error = null,
+            lastError = "Viewer access revoked",
+            viewerMode = true,
+            accessRevoked = true,
+            inviteCode = null,
+            activeShareId = null,
+          ),
+        )
+      }
+      is ViewerSyncResult.Failed -> {
+        cloudStatusStore.recordError(result.message)
+        uiState = uiState.copy(
+          cloud = uiState.cloud.copy(
+            busy = false,
+            message = null,
+            error = result.message,
+            lastError = result.message,
+          ),
+        )
+      }
+    }
+  }
+
+  private fun clearLowFlowForViewer() {
+    if (uiState.lowFlow != null) {
+      uiState = uiState.copy(lowFlow = null)
+      ReminderScheduler.clearLowFlow(app)
     }
   }
 
@@ -283,10 +565,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   private fun failCloud(error: Exception) {
-    val message = when (error) {
-      is CloudAuthException, is CloudNetworkException, is CloudRestException -> error.message ?: "Cloud request failed"
-      else -> "Cloud request failed"
-    }
+    val message = cloudMessage(error)
     uiState = uiState.copy(
       cloud = uiState.cloud.copy(
         busy = false,
@@ -296,11 +575,17 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
     )
   }
 
+  private fun cloudMessage(error: Exception): String = when (error) {
+    is CloudAuthException, is CloudNetworkException, is CloudRestException -> error.message ?: "Cloud request failed"
+    else -> "Cloud request failed"
+  }
+
   fun refreshMeterState() {
     uiState = uiState.copy(paired = association.associatedMac() != null)
   }
 
   private fun evaluateLowFlow(entries: List<GlucoseEntry>) {
+    if (uiState.cloud.viewerMode || sharingStore.viewerOwnerId() != null) return
     val latest = entries.firstOrNull { !it.isControl } ?: run {
       if (uiState.lowFlow != null) {
         uiState = uiState.copy(lowFlow = null)

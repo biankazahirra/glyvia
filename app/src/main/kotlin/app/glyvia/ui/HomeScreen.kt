@@ -200,7 +200,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun GlucoseHeader(
+fun GlucoseHeader(
   entry: GlucoseEntry,
   targetLow: Int,
   targetHigh: Int,
