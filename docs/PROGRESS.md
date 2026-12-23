@@ -1,7 +1,7 @@
 # Progress
-Current phase: P6 meter time fix implemented; live gate pending reinstall and retest
-Done: P5 alerts; P6 reading notifications, background meter foreground service, Owner local notifications for fresh manual/meter readings, Viewer FCM for low/normal/very_high.
-Verified: Edge decision tests 10/10; parser unit tests including real packet UTC+423 offset; Room migration 2->3 converts existing meter_time rows; debug APK build pass. Migration/RLS SQL not run locally.
-Unverified: live two-phone P6 gate; foreground BLE behavior on real meter/phone after swipe-away/reboot; force-stop/OEM limits remain.
-Next: Owner installs rebuilt APK; existing local meter rows corrected by migration 2->3; test new meter reading for in-app time, Owner notification, Viewer push.
+Current phase: P6 complete; live gate passed on Owner and Viewer phones
+Done: P5 alerts; P6 reading notifications, background meter foreground service, Owner local notifications for fresh manual/meter readings, Viewer FCM for low/normal/very_high, meter time offset fix and Room migration 2->3.
+Verified: Edge decision tests 10/10; parser tests including real packet UTC+423 offset; debug APK build; Owner-verified two-phone gate: in-app time, Owner notification, Viewer push with value/source, lock screen, swipe-away, reboot. Migration/RLS SQL not run locally.
+Unverified: none for P6 gate; force-stop/OEM battery killer limits remain platform behavior.
+Next: stop and wait for next Owner instruction.
 Decisions: parser adds meter Time Offset to UTC Date Time; fresh means <=30 min; FCM data-only; persistent service notification has no glucose value.

@@ -29,7 +29,7 @@ Owner wants a notification for every new glucose reading (manual or meter), on b
 - Persistent service notification has no glucose value.
 
 ## Constraints and risks
-- Background BLE behavior is UNVERIFIED until Owner tests on the real meter and phone after reboot and with the app swiped away. In particular, whether the Accu-Chek Instant sends a new measurement notification while a GATT connection stays open is unproven; if it only answers RACP, a fallback check may be needed.
+- Background BLE behavior is Owner-verified on the real meter and phone after reboot and with the app swiped away, including live measurement notifications on a held GATT connection. Force-stop and OEM battery killers can still stop the service.
 - Battery impact and OEM background restrictions must be checked on the Owner phone.
 - Opening the lockscreen value setting changes the previous generic-text default; update DATA and SPEC docs with approval.
 

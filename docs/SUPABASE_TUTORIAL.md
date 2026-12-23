@@ -338,7 +338,7 @@ HP Viewer:
 6. Uji backfill: masukkan reading sintetis dengan `measured_at` atau `meter_time` lebih dari 30 menit lalu. Tidak boleh ada notifikasi; reading tetap terlihat setelah Viewer refresh.
 7. Uji duplikat: kirim ulang event webhook untuk reading yang sama. Tidak boleh ada notifikasi kedua.
 8. Uji gagal sync: aktifkan mode pesawat di HP Owner, catat perubahan baru, lalu jalankan sync. Owner harus melihat notifikasi "Cloud sync failed" dan pesan error di layar Cloud. Perubahan tetap lokal; setelah online dan **Sync now**, error hilang.
-9. Uji background meter: pair meter di HP Owner, pastikan notifikasi persisten "Meter sync active" muncul, lalu swipe app dari recents dan cek meter. Reading baru harus masuk dan notifikasi Owner/Viewer muncul. Ulangi setelah reboot. Catat bahwa Android force-stop penuh dan OEM battery killer dapat menghentikan service/FCM; ini batasan platform. Perilaku BLE background tetap UNVERIFIED sampai diuji di meter asli.
+9. Uji background meter: pair meter di HP Owner, pastikan notifikasi persisten "Meter sync active" muncul, lalu swipe app dari recents dan cek meter. Reading baru harus masuk dan notifikasi Owner/Viewer muncul. Ulangi setelah reboot. Catat bahwa Android force-stop penuh dan OEM battery killer dapat menghentikan service/FCM; ini batasan platform. Owner sudah memverifikasi gate ini di meter asli.
 
 Checklist penutupan gate P5:
 
@@ -348,5 +348,5 @@ Checklist penutupan gate P5:
 - [ ] Reading rendah, normal, dan very high mencapai Owner dan Viewer tepat satu kali; lock screen menampilkan nilai dan sumber.
 - [ ] Reading backfill lebih dari 30 menit tidak mengirim notifikasi.
 - [ ] Notifikasi masuk saat aplikasi Viewer tertutup dan setelah reboot.
-- [ ] Foreground service meter dimulai saat app dibuka, setelah pairing, dan setelah reboot; perilaku background diuji di meter asli (UNVERIFIED sampai diuji).
+- [x] Foreground service meter dimulai saat app dibuka, setelah pairing, dan setelah reboot; perilaku background diuji di meter asli.
 - [ ] Owner mendapat pemberitahuan saat sync gagal.
