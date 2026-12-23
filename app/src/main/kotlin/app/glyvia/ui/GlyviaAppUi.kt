@@ -10,14 +10,18 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -34,12 +38,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -47,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import app.glyvia.R
 import app.glyvia.domain.EventType
+import app.glyvia.ui.theme.HeaderInRange
+import kotlinx.coroutines.delay
 
 private enum class MainTab(val label: String, val icon: Int) {
   HOME("Home", R.drawable.ic_nav_home),
@@ -74,6 +84,13 @@ fun GlyviaAppUi(
   var returnToSettings by rememberSaveable { mutableStateOf(false) }
   val orderedTabs = if (viewerMode) viewerTabs else ownerTabs
   val reduceMotion = rememberReducedMotion()
+  var showSplash by rememberSaveable { mutableStateOf(true) }
+  LaunchedEffect(Unit) {
+    if (showSplash) {
+      delay(900)
+      showSplash = false
+    }
+  }
 
   LaunchedEffect(viewerMode) {
     val tabs = if (viewerMode) viewerTabs else ownerTabs
@@ -84,7 +101,7 @@ fun GlyviaAppUi(
 
   val activeLowFlow = state.lowFlow
   val darkSystem = isSystemInDarkTheme()
-  val lightBackground = !darkSystem && subScreen == null && activeLowFlow == null && !(tab == MainTab.HOME && state.latestEntry != null)
+  val lightBackground = !showSplash && !darkSystem && subScreen == null && activeLowFlow == null && !(tab == MainTab.HOME && state.latestEntry != null)
   val view = LocalView.current
   val window = (LocalContext.current as? Activity)?.window
   DisposableEffect(window, view, lightBackground) {
@@ -93,6 +110,29 @@ fun GlyviaAppUi(
     }
     onDispose {}
   }
+  if (showSplash) {
+    Surface(modifier = Modifier.fillMaxSize(), color = HeaderInRange) {
+      Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Image(
+          painter = painterResource(R.drawable.ic_launcher_monochrome),
+          contentDescription = null,
+          modifier = Modifier.size(112.dp),
+        )
+        Text(
+          text = stringResource(R.string.app_name),
+          style = MaterialTheme.typography.headlineLarge,
+          fontWeight = FontWeight.ExtraBold,
+          color = Color.White,
+        )
+      }
+    }
+    return
+  }
+
   if (activeLowFlow != null) {
     BackHandler { viewModel.dismissLowFlow() }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
