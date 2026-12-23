@@ -154,7 +154,7 @@ Di aplikasi:
 
 Untuk uji lokal yang cepat, konfirmasi email bisa dimatikan sementara di Dashboard **Authentication > Auth Providers > Email > Confirm email**. Nyalakan lagi sebelum dipakai serius. Alternatif: buat user langsung di **Authentication > Users** dan pilih opsi auto-confirm bila tersedia.
 
-Gunakan satu akun Owner per HP untuk gate P3. Alur Viewer di aplikasi belum dibangun pada fase ini; schema `shares` sudah siap untuk fase berikutnya.
+Gunakan satu akun Owner per HP untuk gate P3. Alur Viewer ada di fase P4; lihat bagian 10.
 
 ## 7. Uji gate P3 di HP
 
@@ -210,3 +210,39 @@ Pasang APK debug di HP atau emulator, lalu ikuti urutan ini.
 - [ ] Reinstall + sign in memulihkan data dari cloud.
 
 Setelah semua tercentang, catat hasilnya di `docs/PROGRESS.md` dan verifikasi tidak ada secret di `git status` / diff.
+
+## 10. P4 Sharing dan Viewer
+
+Terapkan migrasi kedua setelah migrasi awal:
+
+```text
+supabase/migrations/20261222100000_sharing.sql
+```
+
+Cara A: buka **SQL Editor > New query**, salin seluruh isi file itu, lalu **Run**. Cara B: `supabase db push` dengan CLI yang sudah tersambung ke project. Jangan jalankan ulang migrasi awal.
+
+### Uji gate P4 di dua HP
+
+HP Owner:
+
+1. Sign in akun Owner, pastikan data sudah tersinkron.
+2. Buka **Cloud > Sharing > Create invite code**. Salin kode 10 karakter.
+
+HP Viewer:
+
+3. Install APK, buat akun Viewer dengan email berbeda dari Owner, lalu sign in.
+4. Di **Cloud > Have an invite code?**, masukkan kode lalu tekan **Accept invite as Viewer**.
+5. Pastikan aplikasi masuk Viewer mode: hanya ada tab Viewer, Emergency, Cloud; data Owner terlihat; tidak ada form tambah/edit.
+6. Uji API: dengan token akun Viewer, kirim INSERT/UPDATE/DELETE ke tabel Owner (misalnya `manual_readings`) lewat REST API. Harus ditolak RLS. Jangan mencatat token di log atau Git.
+7. HP Owner: **Cloud > Refresh status**, pastikan "Viewer connected.", lalu **Revoke Viewer access** dan konfirmasi.
+8. HP Viewer: **Refresh data** di tab Viewer. Harus muncul "Viewer access revoked" dan cache data hilang.
+9. HP Owner: buat kode baru, Viewer masukkan lagi, dan data muncul kembali.
+
+Checklist penutupan gate P4:
+
+- [ ] Migrasi `20261222100000_sharing.sql` diterapkan tanpa error.
+- [ ] Owner bisa membuat kode dan Viewer bisa menerima.
+- [ ] Viewer melihat readings, insulin, carbs, shared notes, data age, dan emergency card; known limit tampil.
+- [ ] Viewer ditolak saat menulis ke API (RLS).
+- [ ] Revoke menghentikan akses Viewer dan menghapus cache Viewer.
+- [ ] Kode yang belum dipakai saat revoke tidak bisa dipakai lagi.

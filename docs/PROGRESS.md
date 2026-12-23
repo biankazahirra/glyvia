@@ -1,8 +1,7 @@
 # Progress
-Current phase: P3 complete (P4 not started)
-Done: P2 offline app; P3 Supabase migration for 8 tables with explicit grants + RLS tests for owner/viewer/revoked/stranger and pen ownership (55/55 local Postgres 17.6); email auth with Android Keystore session and single-flight refresh; Room v2 outbox + WorkManager upload with retry; restore on reinstall with seed de-duplication; Cloud screen.
-Verified: unit tests (77) and debug APK build pass; RLS SQL tests 55/55 pass on local Postgres 17.6; Owner verified P1 real-meter BLE gate on device: 20-record values and times match, no duplicates after 3 syncs, bond survives reboot and sync works after reboot; one-tap sync is the supported path, background sync deferred. Owner verified P3 live gate on device: auth, local upload, offline upload once after reconnect, restore after reinstall. Lint still reports pre-existing BLE MissingPermission errors outside P3 files.
-Verified (continued): Owner approved P2 phone UI gate.
-Unverified: none.
-Open issues: none.
-Decisions: test-only org.json dependency; publishable keys from env/local.properties only; tokens encrypted with Android Keystore; meter readings sync insert-only with ignore-duplicates; fresh-install restore replaces local seeds with cloud data.
+Current phase: P4 implementation done; live two-phone gate pending
+Done: P2 offline app; P3 Supabase/RLS/auth/outbox/restore; P4 invite/accept/revoke RPCs, viewer sync cache, role-based navigation, Viewer/Emergency screens, owner sharing UI.
+Verified: unit tests (92) and debug APK build pass; RLS SQL tests 88/88 pass on local Postgres 17.6. Earlier: P1 real-meter gate, P2 phone UI gate, P3 live auth/offline-upload/reinstall gate passed.
+Unverified: P4 live gate on two phones: invite/accept/revoke, Viewer cannot write against API, revoke stops access; P4 UI on device. Lint still reports pre-existing BLE MissingPermission errors outside P4 files.
+Open issues: P4 migration 20261222100000_sharing.sql not applied to remote Supabase.
+Decisions: one active Viewer per Owner and one Owner per Viewer; active Viewer cannot create invites; invite codes are 10-char uppercase one-time; revoke invalidates pending codes; Viewer cache uses Room tables and clears on revoke/sign out.
