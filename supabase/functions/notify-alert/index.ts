@@ -3,7 +3,6 @@ import {
   buildFcmData,
   clampVeryHigh,
   decideAlert,
-  type AlertLevel,
 } from "./logic.ts";
 
 interface ServiceAccount {
@@ -88,7 +87,7 @@ async function sendFcm(
   account: ServiceAccount,
   bearer: string,
   data: Record<string, string>,
-  level: AlertLevel,
+  collapseKey: string,
 ): Promise<{ ok: boolean; unregistered: boolean }> {
   const response = await fetch(
     `https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`,
@@ -105,8 +104,8 @@ async function sendFcm(
           android: {
             priority: "high",
             ttl: "300s",
-            // The app builds generic lock-screen text from level; no glucose value is sent.
-            collapse_key: `glyvia_alert_${level}`,
+            // Data-only; the app builds lock-screen text with source and measured value.
+            collapse_key: collapseKey,
           },
         },
       }),
@@ -217,7 +216,7 @@ Deno.serve(async (req) => {
   let failed = 0;
   for (const token of tokens) {
     try {
-      const result = await sendFcm(token, account, bearer, data, decision.level);
+      const result = await sendFcm(token, account, bearer, data, `glyvia_${decision.readingId}`);
       if (result.ok) {
         sent++;
       } else {

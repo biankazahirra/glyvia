@@ -1,7 +1,7 @@
 # Features (v1)
 
 ## F1 Meter
-Pair Accu-Chek Instant, import history, fetch new records, reconnect, clear errors. Manual glucose entry as fallback, visibly marked "manual".
+Pair Accu-Chek Instant, import history, fetch new records, reconnect, clear errors. While paired, the Owner app keeps the meter connection active in a foreground service so new readings can arrive with the app closed. Manual glucose entry as fallback, visibly marked "manual".
 
 ## F2 Insulin
 Editable pen presets. Seed: Levemir (basal; discontinued end of 2026, archivable), Sansulin Log-G (basal, inactive), Sansulin Rapid (bolus). Fields: units (step 1 or 0.5 per pen), purpose (meal, correction, both), time (default now), optional linked reading.
@@ -22,8 +22,8 @@ Glucose checks and basal dose; basal reminder clears once logged.
 ## F6 Sharing
 Owner invites Viewer by one-time code; can revoke. Viewer sees readings, insulin, carbs, data age and an emergency card. Notes are shared only if marked shared.
 
-## F7 Alerts to Viewer
-Push for low (<70) and very high (>250, configurable). Records older than 30 min at sync time are listed, not pushed as urgent. Owner is told when sync fails.
+## F7 Reading notifications
+Notify both Owner and Viewer for every new fresh reading (manual or meter): low (<70 or meter LO), normal, and very high (>250 configurable or meter HI). Low and very high use the urgent channel; normal uses the readings channel. Notification text shows source and measured value (or LO/HI), including on the lock screen when system settings allow. Records older than 30 min at sync time are listed, not notified. Owner is told when sync fails.
 
 ## F8 History and reports
 Day/week/month chart, average, check count, low count, time-of-day view. Lab HbA1c entry. PDF and CSV export.

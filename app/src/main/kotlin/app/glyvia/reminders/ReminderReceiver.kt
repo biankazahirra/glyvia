@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import app.glyvia.GlyviaApp
+import app.glyvia.ble.MeterBackgroundService
 import app.glyvia.cloud.CloudSyncScheduler
 import app.glyvia.domain.ReminderRules
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +53,7 @@ class BootReceiver : BroadcastReceiver() {
       ReminderScheduler.createChannels(context)
       AlertNotifier.createChannels(context)
       ReminderScheduler.reschedule(context)
+      MeterBackgroundService.start(context)
       val container = GlyviaApp.from(context).container
       if (
         container.cloudConfig.isConfigured &&

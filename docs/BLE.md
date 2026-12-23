@@ -26,8 +26,9 @@ Status: community reports say it uses the standard Glucose Service. Verify every
 - RACP: all `01 01`, incremental `01 03 01 <N lo> <N hi>` per BLE.md; response parser accepts documented `06 00 <request> <response>` and standard `06 <request> <response>`; response `0x04` and count 0 mean no records.
 - GATT: reads serial `0x2A25` (falls back to device address), enables `0x2A18` and optional `0x2A34` notifications plus `0x2A52` indication, serializes operations, uses timeouts, retries status 133 with backoff.
 - Pairing: Companion Device Manager selection then `createBond()` and wait for bonded state. CDM chooser shows all nearby BLE devices (no name/service filter) and needs Location Services enabled.
-- Background: `CompanionDeviceService` + WorkManager presence sync does not run without opening the app (Owner verified). Deferred by Owner; one-tap sync in app is the supported path.
 - Verified on real meter (Owner): 20-record values and times match; no duplicates after 3 syncs; bond survives reboot and sync works after reboot. P1 BLE gate passed.
+- Background (P1 finding): `CompanionDeviceService` + WorkManager presence sync did not run without opening the app on the Owner phone (Owner verified).
+- Background hybrid (UNVERIFIED on real meter/phone): a foreground service with type `connectedDevice` and a persistent low-importance notification keeps one GATT connection open after `prepare()` (measurement/context notifications plus RACP indication). On connect it runs a catch-up RACP sync, records live measurement notifications into Room, and reconnects with 15-60s backoff. It starts on boot, app start, after pairing, and from the existing CDM trigger; manual sync and CDM worker reuse the live session through `MeterGattGate`. Still unproven: whether Accu-Chek Instant sends a new measurement notification while a GATT connection stays open, and behavior after swipe-away/reboot/OEM battery saver. Force-stop always stops it.
 
 ## Phase 0 throwaway scanner
 

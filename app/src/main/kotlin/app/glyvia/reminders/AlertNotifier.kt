@@ -1,6 +1,7 @@
 package app.glyvia.reminders
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -15,9 +16,13 @@ import app.glyvia.R
 import app.glyvia.domain.AlertRules
 
 object AlertNotifier {
-  const val CHANNEL_ALERTS = "glyvia_alerts"
+  const val CHANNEL_ALERTS = "glyvia_alerts_v2"
+  const val CHANNEL_READINGS = "glyvia_readings"
   const val CHANNEL_SYNC = "glyvia_sync_failures"
+  const val CHANNEL_METER_SERVICE = "glyvia_meter_service"
   private const val ID_SYNC = 240
+  private const val PREFS = "glyvia_alert_settings"
+  private const val KEY_VERY_HIGH = "very_high"
 
   fun createChannels(context: Context) {
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -27,8 +32,18 @@ object AlertNotifier {
         "Glucose alerts",
         NotificationManager.IMPORTANCE_HIGH,
       ).apply {
-        description = "Urgent alerts for low and very high readings shared by the Owner."
-        lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+        description = "Urgent notifications for low and very high readings."
+        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+      },
+    )
+    manager.createNotificationChannel(
+      NotificationChannel(
+        CHANNEL_READINGS,
+        "Glucose readings",
+        NotificationManager.IMPORTANCE_DEFAULT,
+      ).apply {
+        description = "Notifications for every new normal glucose reading."
+        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
       },
     )
     manager.createNotificationChannel(
@@ -40,17 +55,51 @@ object AlertNotifier {
         description = "Tells the Owner when cloud sync fails and changes stay on the phone."
       },
     )
+    manager.createNotificationChannel(
+      NotificationChannel(
+        CHANNEL_METER_SERVICE,
+        "Meter sync",
+        NotificationManager.IMPORTANCE_LOW,
+      ).apply {
+        description = "Persistent notification while Glyvia keeps the paired meter connected."
+        lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+      },
+    )
   }
 
-  fun notifyAlert(context: Context, level: String?, readingId: String?) {
-    val cleanLevel = AlertRules.alertLevel(level) ?: return
+  fun saveVeryHighThreshold(context: Context, value: Int) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+      .putInt(KEY_VERY_HIGH, AlertRules.clampVeryHigh(value))
+      .apply()
+  }
+
+  fun veryHighThreshold(context: Context): Int {
+    val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      .getInt(KEY_VERY_HIGH, AlertRules.DEFAULT_VERY_HIGH)
+    return AlertRules.clampVeryHigh(stored)
+  }
+
+  fun notifyReading(
+    context: Context,
+    readingId: String?,
+    mgDl: Int?,
+    status: String?,
+    source: String?,
+    measuredAt: Long,
+    nowMillis: Long = System.currentTimeMillis(),
+  ) {
+    if (!AlertRules.isFresh(measuredAt, nowMillis)) return
+    val level = AlertRules.readingLevel(mgDl, status, veryHighThreshold(context)) ?: return
+    val body = AlertRules.alertBody(level, mgDl, status, source) ?: return
+    val urgent = level != "normal"
     notify(
       context = context,
       id = AlertRules.alertNotificationId(readingId),
-      channel = CHANNEL_ALERTS,
-      title = AlertRules.alertTitle(cleanLevel),
-      text = AlertRules.alertBody(),
-      highPriority = true,
+      channel = if (urgent) CHANNEL_ALERTS else CHANNEL_READINGS,
+      title = AlertRules.alertTitle(level),
+      text = body,
+      highPriority = urgent,
+      public = true,
     )
   }
 
@@ -62,6 +111,7 @@ object AlertNotifier {
       title = "Cloud sync failed",
       text = "Your changes stay on this phone. Open Glyvia and tap Sync now to retry.",
       highPriority = false,
+      public = false,
     )
   }
 
@@ -72,6 +122,7 @@ object AlertNotifier {
     title: String,
     text: String,
     highPriority: Boolean,
+    public: Boolean,
   ) {
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
     val intent = Intent(context, MainActivity::class.java).apply {
@@ -89,7 +140,7 @@ object AlertNotifier {
       .setContentText(text)
       .setStyle(NotificationCompat.BigTextStyle().bigText(text))
       .setPriority(if (highPriority) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setVisibility(if (public) NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_PRIVATE)
       .setContentIntent(contentIntent)
       .setAutoCancel(true)
     if (highPriority) builder.setCategory(NotificationCompat.CATEGORY_MESSAGE)

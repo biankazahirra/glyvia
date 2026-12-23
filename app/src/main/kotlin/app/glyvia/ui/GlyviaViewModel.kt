@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import app.glyvia.GlyviaApp
 import app.glyvia.ble.GattServiceScanner
 import app.glyvia.ble.MeterAssociation
+import app.glyvia.ble.MeterBackgroundService
 import app.glyvia.ble.MeterSyncManager
 import app.glyvia.cloud.CloudAuthException
 import app.glyvia.cloud.CloudNetworkException
@@ -211,6 +212,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
         if (e is kotlinx.coroutines.CancellationException) throw e
         return@launch
       }
+      AlertNotifier.saveVeryHighThreshold(app, threshold)
       uiState = uiState.copy(cloud = uiState.cloud.copy(veryHighThreshold = threshold))
     }
   }
@@ -464,6 +466,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
           return@launch
         }
         withContext(Dispatchers.IO) { cloudSharing.saveAlertVeryHigh(session, value) }
+        AlertNotifier.saveVeryHighThreshold(app, value)
         uiState = uiState.copy(
           cloud = uiState.cloud.copy(
             busy = false,
@@ -704,8 +707,13 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
 
   fun logManualReading(mgDl: Int, measuredAt: Long = System.currentTimeMillis(), onDone: (String) -> Unit = {}) {
     viewModelScope.launch {
-      runCatching { repository.logManualReading(mgDl, measuredAt) }
-        .onSuccess(onDone)
+      runCatching {
+        repository.logManualReading(mgDl, measuredAt).also { id ->
+          if (sharingStore.viewerOwnerId() == null) {
+            AlertNotifier.notifyReading(app, id, mgDl, "ok", "manual", measuredAt)
+          }
+        }
+      }.onSuccess(onDone)
     }
   }
 
@@ -819,6 +827,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
         paired = association.associatedMac() != null,
         meterStatus = if (bonded) "Meter paired. Ready to sync." else "Pairing failed or cancelled.",
       )
+      if (bonded) MeterBackgroundService.start(app)
     }
   }
 

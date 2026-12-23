@@ -1,7 +1,7 @@
 # Progress
-Current phase: P5 implemented; live gate pending Firebase/Supabase setup from Owner
-Done: P2 offline app; P3 Supabase/RLS/auth/outbox/restore; P4 sharing/viewer screens/gate; P5 alert schema, notify-alert Edge Function, FCM Viewer token/notifications, configurable very-high UI, sync failure notice, boot reschedule.
-Verified: unit tests (98), debug APK build, edge decision tests 9/9 via node. Migration/RLS SQL updated but not run locally (no local Postgres/Supabase CLI).
-Unverified: P5 live gate on two phones (FCM setup, webhook, low once, backfill no push, closed app/reboot); background BLE sync remains UNVERIFIED per P1.
-Next: Owner applies alert_service_role migration (RLS test 98 assertions), then retries P5 gate.
-Decisions: low <70 fixed; very high 100-600 default 250 in alert_settings; webhook uses x-webhook-secret; unique alert_deliveries.reading_id gives once-per-reading; alert text generic with no value.
+Current phase: P6 reading notifications and background meter foreground service implemented; live gate pending Owner setup/testing
+Done: P5 alerts; P6 Owner local notifications for every fresh manual/meter reading with source and value (LO/HI as text) on a public-visibility channel; Viewer FCM now sends all fresh readings (low/normal/very_high); MeterBackgroundService (connectedDevice foreground service, persistent low-importance notification, live GATT + RACP catch-up sync, backoff reconnect, boot/app/pair/CDM triggers); manual sync reuses live connection; docs updated.
+Verified: Edge decision tests 10/10 via node; Android unit tests and debug APK build pass (see last command output). Migration/RLS SQL not run locally (no local Postgres/Supabase CLI).
+Unverified: foreground service BLE behavior on real meter/phone after swipe-away and reboot; whether Accu-Chek Instant emits measurement notifications on a held GATT connection; P6 live gate on two phones; force-stop/OEM limits remain.
+Next: Owner applies migration 20261223120000_reading_notifications.sql, redeploys notify-alert, then runs P6 two-phone gate.
+Decisions: fresh means <=30 min at save/decide; low (<70 or LO) and very_high (> threshold or HI) use high channel; normal uses default readings channel; FCM remains data-only; persistent service notification has no glucose value.

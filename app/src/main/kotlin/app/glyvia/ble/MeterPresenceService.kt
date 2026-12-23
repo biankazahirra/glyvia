@@ -23,6 +23,7 @@ class MeterPresenceService : CompanionDeviceService() {
   }
 
   private fun enqueueSync() {
+    MeterBackgroundService.start(applicationContext)
     WorkManager.getInstance(applicationContext).enqueueUniqueWork(
       WORK_NAME,
       ExistingWorkPolicy.KEEP,

@@ -254,9 +254,10 @@ Terapkan migrasi P5 setelah migrasi awal dan migrasi sharing:
 ```text
 supabase/migrations/20261223100000_alerts.sql
 supabase/migrations/20261223110000_alert_service_role.sql
+supabase/migrations/20261223120000_reading_notifications.sql
 ```
 
-Jika `20261223100000_alerts.sql` sudah pernah dijalankan, cukup jalankan `20261223110000_alert_service_role.sql`. Migrasi kedua memberi role `service_role` akses yang dibutuhkan Edge Function dan memuat ulang schema cache PostgREST.
+Jika `20261223100000_alerts.sql` sudah pernah dijalankan, cukup jalankan migrasi yang belum diterapkan. `20261223110000_alert_service_role.sql` memberi role `service_role` akses yang dibutuhkan Edge Function dan memuat ulang schema cache PostgREST. `20261223120000_reading_notifications.sql` mengizinkan level `normal` di `alert_deliveries`.
 
 Cara A: buka **SQL Editor > New query**, salin seluruh isi file itu, lalu **Run**. Cara B: `supabase db push` dengan CLI. Jangan jalankan ulang migrasi sebelumnya. Migrasi ini membuat `alert_settings`, `alert_deliveries`, RLS, dan policy owner untuk alert settings.
 
@@ -300,10 +301,10 @@ Tambahkan dua secret di **Supabase Dashboard > Edge Functions > Secrets** (disar
 Function akan:
 
 - menolak request tanpa header `x-webhook-secret` yang cocok;
-- mengabaikan control reading, reading voided, dan reading lebih dari 30 menit saat event masuk (backfill tidak dikirim urgent);
-- mengirim alert low (<70 atau status `lo`) dan very high (> threshold, default 250, atau status `hi`);
-- mengirim hanya ke Viewer dengan share aktif, sekali per reading lewat klaim unik di `alert_deliveries`;
-- mengirim FCM data-only prioritas tinggi; teks notifikasi generik tanpa nilai glukosa.
+- mengabaikan control reading, reading voided, reading tidak valid, dan reading lebih dari 30 menit saat event masuk (backfill tidak dikirim);
+- mengirim notifikasi untuk semua reading baru yang masih fresh: low (<70 atau status `lo`), normal, dan very high (> threshold, default 250, atau status `hi`);
+- mengirim hanya ke Viewer dengan share aktif, sekali per reading lewat klaim unik di `alert_deliveries` (level `low`, `normal`, atau `very_high`);
+- mengirim FCM data-only prioritas tinggi berisi level, nilai, status, sumber, dan waktu reading; aplikasi menyusun teks notifikasi dengan nilai dan sumber, terlihat di lock screen bila diizinkan sistem.
 
 ### 11.3 Pasang database webhook
 
@@ -333,18 +334,19 @@ HP Viewer:
 
 3. Sign in atau accept invite, buka **Cloud > Urgent alerts**, lalu tekan **Allow notifications** dan izinkan notifikasi di Settings HP.
 4. Cek baris `device_tokens` berisi akun Viewer. Tutup aplikasi Viewer, lalu reboot HP Viewer.
-5. Minta Owner mencatat reading rendah lagi (atau pakai reading langkah 2 setelah webhook aktif). Notifikasi harus masuk satu kali, teks lock screen tanpa nilai glukosa, dan data muncul saat aplikasi dibuka.
-6. Uji backfill: masukkan reading rendah sintetis dengan `measured_at` atau `meter_time` lebih dari 30 menit lalu. Tidak boleh ada push urgent; reading tetap terlihat setelah Viewer refresh.
+5. Minta Owner mencatat reading rendah lagi (atau pakai reading langkah 2 setelah webhook aktif). Notifikasi harus masuk satu kali, lock screen menampilkan sumber dan nilai (atau LO/HI), dan data muncul saat aplikasi dibuka. Ulangi untuk reading normal dan very high; Owner juga harus menerima notifikasi lokal untuk setiap reading baru.
+6. Uji backfill: masukkan reading sintetis dengan `measured_at` atau `meter_time` lebih dari 30 menit lalu. Tidak boleh ada notifikasi; reading tetap terlihat setelah Viewer refresh.
 7. Uji duplikat: kirim ulang event webhook untuk reading yang sama. Tidak boleh ada notifikasi kedua.
 8. Uji gagal sync: aktifkan mode pesawat di HP Owner, catat perubahan baru, lalu jalankan sync. Owner harus melihat notifikasi "Cloud sync failed" dan pesan error di layar Cloud. Perubahan tetap lokal; setelah online dan **Sync now**, error hilang.
-9. Catat bahwa Android force-stop penuh menghentikan FCM sampai aplikasi dibuka lagi; ini batasan platform.
+9. Uji background meter: pair meter di HP Owner, pastikan notifikasi persisten "Meter sync active" muncul, lalu swipe app dari recents dan cek meter. Reading baru harus masuk dan notifikasi Owner/Viewer muncul. Ulangi setelah reboot. Catat bahwa Android force-stop penuh dan OEM battery killer dapat menghentikan service/FCM; ini batasan platform. Perilaku BLE background tetap UNVERIFIED sampai diuji di meter asli.
 
 Checklist penutupan gate P5:
 
-- [ ] Migrasi `20261223100000_alerts.sql` diterapkan tanpa error.
+- [ ] Migrasi `20261223100000_alerts.sql`, `20261223110000_alert_service_role.sql`, dan `20261223120000_reading_notifications.sql` diterapkan tanpa error.
 - [ ] Firebase config dan Edge Function secrets terpasang tanpa masuk Git.
 - [ ] Webhook untuk `meter_readings` dan `manual_readings` aktif.
-- [ ] Reading rendah mencapai Viewer tepat satu kali; teks lock screen tanpa nilai.
-- [ ] Reading backfill lebih dari 30 menit tidak mengirim push urgent.
+- [ ] Reading rendah, normal, dan very high mencapai Owner dan Viewer tepat satu kali; lock screen menampilkan nilai dan sumber.
+- [ ] Reading backfill lebih dari 30 menit tidak mengirim notifikasi.
 - [ ] Notifikasi masuk saat aplikasi Viewer tertutup dan setelah reboot.
+- [ ] Foreground service meter dimulai saat app dibuka, setelah pairing, dan setelah reboot; perilaku background diuji di meter asli (UNVERIFIED sampai diuji).
 - [ ] Owner mendapat pemberitahuan saat sync gagal.

@@ -20,6 +20,15 @@ class GlyviaMessagingService : FirebaseMessagingService() {
   override fun onMessageReceived(message: RemoteMessage) {
     val data = message.data
     if (data["type"] != "glyvia_alert") return
-    AlertNotifier.notifyAlert(applicationContext, data["level"], data["reading_id"])
+    val now = System.currentTimeMillis()
+    AlertNotifier.notifyReading(
+      context = applicationContext,
+      readingId = data["reading_id"],
+      mgDl = data["mg_dl"]?.toIntOrNull(),
+      status = data["status"],
+      source = data["source"],
+      measuredAt = data["reading_at"]?.toLongOrNull() ?: now,
+      nowMillis = now,
+    )
   }
 }

@@ -20,5 +20,6 @@ All rows: `id` (client UUID), `owner_id`, `created_at`, `updated_at`.
 - Room is the source of truth on the Owner phone; an outbox + WorkManager pushes upserts with retry.
 - Viewer caches read-only and shows "last synced".
 - RLS on every table: owner full access to own rows (meter_readings: select/insert only); viewer select only while share is active. Write tests for owner, viewer, revoked viewer and stranger.
-- Push: database event > Edge Function > FCM, once per reading. Notification text shows no value on the lock screen by default. `alert_deliveries` has a unique `reading_id` to claim each reading once; `alert_settings` stores the very high threshold (default 250).
+- Push: database event > Edge Function > FCM, once per reading for low, normal, and very high. FCM is data-only; the app builds notification text with source and measured value (or LO/HI) and uses public visibility for the lock screen. `alert_deliveries` has a unique `reading_id` to claim each reading once and its `level` allows low/normal/very_high; `alert_settings` stores the very high threshold (default 250).
+- Owner meter background: a `connectedDevice` foreground service keeps one GATT connection open, records live measurements into Room, queues them in the outbox, and starts on boot, app start, and after pairing. Force-stop and OEM battery kills can still stop it.
 - Only the publishable key ships in the app.

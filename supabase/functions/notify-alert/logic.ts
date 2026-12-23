@@ -2,8 +2,9 @@ export const LOW_THRESHOLD = 70;
 export const DEFAULT_VERY_HIGH = 250;
 export const STALE_AFTER_MS = 30 * 60 * 1000;
 
-export type AlertLevel = "low" | "very_high";
+export type AlertLevel = "low" | "normal" | "very_high";
 export type AlertTable = "meter_readings" | "manual_readings";
+export type ReadingStatus = "ok" | "lo" | "hi";
 
 export type AlertDecision =
   | { skip: true; reason: string }
@@ -14,6 +15,8 @@ export type AlertDecision =
     readingKind: "meter" | "manual";
     ownerId: string;
     eventAt: number;
+    mgDl: number | null;
+    status: ReadingStatus;
   };
 
 export function decideAlert(
@@ -36,7 +39,7 @@ export function decideAlert(
   let mgDl: number | null = null;
   let eventAt = 0;
   let readingKind: "meter" | "manual" = "meter";
-  let forcedLevel: AlertLevel | null = null;
+  let status: ReadingStatus = "ok";
 
   if (table === "manual_readings") {
     readingKind = "manual";
@@ -49,12 +52,12 @@ export function decideAlert(
     if (finiteNumber(row.sample_type) === 10) {
       return { skip: true, reason: "control" };
     }
-    const status = stringValue(row.status);
+    const rawStatus = stringValue(row.status)?.toLowerCase() ?? null;
     mgDl = finiteNumber(row.mg_dl);
     eventAt = finiteNumber(row.meter_time) ?? 0;
-    if (status === "lo") forcedLevel = "low";
-    else if (status === "hi") forcedLevel = "very_high";
-    else if (status !== "ok") return { skip: true, reason: "unsupported_status" };
+    if (rawStatus === "lo") status = "lo";
+    else if (rawStatus === "hi") status = "hi";
+    else if (rawStatus !== "ok") return { skip: true, reason: "unsupported_status" };
   }
 
   if (!Number.isFinite(eventAt) || eventAt <= 0) {
@@ -64,15 +67,17 @@ export function decideAlert(
     return { skip: true, reason: "stale" };
   }
 
-  let level: AlertLevel | null = forcedLevel;
-  if (level === null) {
-    if (mgDl === null || mgDl <= 0) return { skip: true, reason: "not_alert" };
+  let level: AlertLevel;
+  if (status === "lo") level = "low";
+  else if (status === "hi") level = "very_high";
+  else {
+    if (mgDl === null || mgDl <= 0) return { skip: true, reason: "invalid_value" };
     if (mgDl < LOW_THRESHOLD) level = "low";
-    else if (mgDl > veryHigh) level = "very_high";
+    else if (mgDl > clampVeryHigh(veryHigh)) level = "very_high";
+    else level = "normal";
   }
-  if (level === null) return { skip: true, reason: "not_alert" };
 
-  return { skip: false, level, readingId, readingKind, ownerId, eventAt };
+  return { skip: false, level, readingId, readingKind, ownerId, eventAt, mgDl, status };
 }
 
 export function clampVeryHigh(value: unknown): number {
@@ -82,25 +87,17 @@ export function clampVeryHigh(value: unknown): number {
   return Math.trunc(parsed);
 }
 
-export function notificationText(level: AlertLevel): { title: string; body: string } {
-  if (level === "low") {
-    return {
-      title: "Low glucose alert",
-      body: "A new reading needs attention. Open Glyvia to view.",
-    };
-  }
-  return {
-    title: "Very high glucose alert",
-    body: "A new reading needs attention. Open Glyvia to view.",
-  };
-}
-
 export function buildFcmData(decision: Extract<AlertDecision, { skip: false }>): Record<string, string> {
-  return {
+  const data: Record<string, string> = {
     type: "glyvia_alert",
     reading_id: decision.readingId,
     level: decision.level,
+    source: decision.readingKind,
+    status: decision.status,
+    reading_at: String(Math.trunc(decision.eventAt)),
   };
+  if (decision.mgDl !== null) data.mg_dl = String(decision.mgDl);
+  return data;
 }
 
 function stringValue(value: unknown): string | null {

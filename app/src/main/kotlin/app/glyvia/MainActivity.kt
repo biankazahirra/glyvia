@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
   override fun onResume() {
     super.onResume()
     viewModel.refreshMeterState()
+    app.glyvia.ble.MeterBackgroundService.start(applicationContext)
   }
 
   private fun requestAssociation() {

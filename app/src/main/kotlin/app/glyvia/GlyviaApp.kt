@@ -40,6 +40,7 @@ class GlyviaApp : Application() {
     AlertNotifier.createChannels(this)
     ReminderScheduler.reschedule(this)
     MeterAssociation(this).ensureObserving()
+    app.glyvia.ble.MeterBackgroundService.start(this)
   }
 
   private fun AppContainer.start() {

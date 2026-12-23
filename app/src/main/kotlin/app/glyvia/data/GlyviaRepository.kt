@@ -171,7 +171,7 @@ class GlyviaRepository(
     incoming: List<MeterReading>,
     lastSequence: Int?,
     nowMillis: Long = System.currentTimeMillis(),
-  ): Int {
+  ): List<MeterReadingEntity> {
     val added = db.withTransaction {
       val entities = incoming.map { reading ->
         MeterReadingEntity(
@@ -191,8 +191,10 @@ class GlyviaRepository(
         )
       }
       val rowIds = meterReadings.insertAll(entities)
-      entities.forEachIndexed { index, entity ->
-        if (rowIds[index] != -1L) enqueue(CloudTable.METER_READINGS, entity.id, nowMillis)
+      val inserted = entities.filterIndexed { index, entity ->
+        (rowIds[index] != -1L).also { isNew ->
+          if (isNew) enqueue(CloudTable.METER_READINGS, entity.id, nowMillis)
+        }
       }
       syncState.save(
         MeterSyncStateEntity(
@@ -202,9 +204,9 @@ class GlyviaRepository(
           lastSyncAt = nowMillis,
         ),
       )
-      rowIds.count { it != -1L }
+      inserted
     }
-    if (added > 0) onOutboxChanged()
+    if (added.isNotEmpty()) onOutboxChanged()
     return added
   }
 

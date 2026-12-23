@@ -23,12 +23,13 @@ Owner wants a notification for every new glucose reading (manual or meter), on b
 - Low (<70 or status lo) and very high (> configured threshold or status hi) use the high-importance alert channel; normal readings use a separate default-importance readings channel.
 - Notification visibility is public and includes the measured value, per Owner choice. Android lock-screen settings may still hide it.
 - FCM stays data-only; the app builds notification text from the payload.
-- Meter background sync uses a foreground service with type `connectedDevice`, a persistent low-importance notification, the existing GATT client and `MeterGattGate`. It runs only on the Owner when a meter is paired, starts on boot and app start, and checks periodically (initial default 2 minutes, adjusted only after real-meter testing).
+- Meter background sync uses a foreground service with type `connectedDevice`, a persistent low-importance notification, and the existing GATT parser, `MeterGattGate`, Room, and outbox. It runs only on the Owner when a meter is paired and starts on boot, app start, and after pairing.
+- The service keeps one GATT connection open, subscribes to measurement notifications and RACP, does a catch-up `reportFrom` sync on connect, and reconnects with backoff. Manual sync and the CDM worker reuse the live connection through `MeterGattGate` instead of opening a second GATT session.
 - The existing `CompanionDeviceService` trigger remains for faster wake-up; foreground service is the fallback.
 - Persistent service notification has no glucose value.
 
 ## Constraints and risks
-- Background BLE behavior is UNVERIFIED until Owner tests on the real meter and phone after reboot and with the app swiped away.
+- Background BLE behavior is UNVERIFIED until Owner tests on the real meter and phone after reboot and with the app swiped away. In particular, whether the Accu-Chek Instant sends a new measurement notification while a GATT connection stays open is unproven; if it only answers RACP, a fallback check may be needed.
 - Battery impact and OEM background restrictions must be checked on the Owner phone.
 - Opening the lockscreen value setting changes the previous generic-text default; update DATA and SPEC docs with approval.
 

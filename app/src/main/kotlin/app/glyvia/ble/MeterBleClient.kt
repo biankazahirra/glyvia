@@ -22,8 +22,19 @@ internal object MeterGattGate {
   suspend fun <T> run(block: suspend () -> T): T = mutex.withLock { block() }
 }
 
+interface MeterLiveConnection {
+  suspend fun awaitDisconnected(): Throwable?
+  fun close()
+}
+
 class MeterBleClient(private val context: Context) {
   suspend fun sync(device: BluetoothDevice, fromSequence: Int?): MeterSyncResult = MeterGattGate.run {
+    val live = liveConnection
+    if (live != null) {
+      if (live.matches(device) && live.isAlive()) return@run live.sync(fromSequence)
+      liveConnection = null
+      live.close()
+    }
     var lastStatus: Int? = null
     for (attempt in 0 until MAX_ATTEMPTS) {
       val session = GattSession(context, device)
@@ -42,22 +53,66 @@ class MeterBleClient(private val context: Context) {
     throw MeterSyncException("Meter connection failed after retries (GATT $lastStatus)")
   }
 
+  suspend fun openLive(
+    device: BluetoothDevice,
+    onReading: (MeterReading) -> Unit,
+  ): MeterLiveConnection = MeterGattGate.run {
+    val existing = liveConnection
+    if (existing != null && existing.matches(device) && existing.isAlive()) return@run existing
+    if (existing != null) {
+      liveConnection = null
+      existing.close()
+    }
+    val session = GattSession(context, device, onReading)
+    try {
+      session.prepare()
+    } catch (e: Throwable) {
+      session.close()
+      throw e
+    }
+    LiveConnection(device.address, session).also { liveConnection = it }
+  }
+
+  suspend fun closeLive(connection: MeterLiveConnection) = MeterGattGate.run {
+    if (liveConnection === connection) liveConnection = null
+    connection.close()
+  }
+
+  private class LiveConnection(
+    private val deviceAddress: String,
+    private val session: GattSession,
+  ) : MeterLiveConnection {
+    fun matches(device: BluetoothDevice): Boolean = device.address == deviceAddress
+    fun isAlive(): Boolean = session.isAlive()
+    suspend fun sync(fromSequence: Int?): MeterSyncResult = session.sync(fromSequence)
+    override suspend fun awaitDisconnected(): Throwable? = session.awaitClosed()
+    override fun close() = session.close()
+  }
+
   private class GattSession(
     private val context: Context,
     private val device: BluetoothDevice,
+    onReading: ((MeterReading) -> Unit)? = null,
   ) {
     private val gattMutex = Mutex()
+    private val syncMutex = Mutex()
     private val lock = Any()
     private var gatt: BluetoothGatt? = null
+    private var racpCharacteristic: BluetoothGattCharacteristic? = null
     @Volatile private var closing = false
 
     private val connection = CompletableDeferred<Unit>()
     private val services = CompletableDeferred<Unit>()
+    private val closed = CompletableDeferred<Throwable?>()
     private var pendingDescriptor: CompletableDeferred<Unit>? = null
     private var pendingRead: CompletableDeferred<ByteArray>? = null
     private var pendingWrite: CompletableDeferred<Unit>? = null
     private val notifications = MeterNotificationBuffer()
     private var meterSerial: String = device.address
+
+    init {
+      notifications.setLiveListener(onReading)
+    }
 
     private val callback = object : BluetoothGattCallback() {
       override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
@@ -156,9 +211,19 @@ class MeterBleClient(private val context: Context) {
       read?.completeExceptionally(error)
       write?.completeExceptionally(error)
       notifications.close(error)
+      closed.complete(error)
     }
 
+    fun isAlive(): Boolean = !closing && !closed.isCompleted
+
+    suspend fun awaitClosed(): Throwable? = closed.await()
+
     suspend fun run(fromSequence: Int?): MeterSyncResult {
+      prepare()
+      return sync(fromSequence)
+    }
+
+    suspend fun prepare() {
       val gatt = connect()
       discoverServices(gatt)
 
@@ -171,23 +236,34 @@ class MeterBleClient(private val context: Context) {
         ?: throw MeterSyncException("RACP characteristic not found")
 
       meterSerial = readSerialNumber(gatt) ?: device.address
+      racpCharacteristic = racp
       enableIndications(gatt, measurement, indication = false)
       if (contextCharacteristic != null) {
         enableIndications(gatt, contextCharacteristic, indication = false)
       }
       enableIndications(gatt, racp, indication = true)
+    }
 
-      val command = if (fromSequence != null) Racp.reportFrom(fromSequence) else Racp.reportAll()
-      writeCharacteristic(gatt, racp, command)
+    suspend fun sync(fromSequence: Int?): MeterSyncResult = syncMutex.withLock {
+      val gatt = gatt ?: throw MeterSyncException("Meter not connected")
+      val racp = racpCharacteristic ?: throw MeterSyncException("RACP characteristic not found")
+      notifications.beginCapture()
+      try {
+        val command = if (fromSequence != null) Racp.reportFrom(fromSequence) else Racp.reportAll()
+        writeCharacteristic(gatt, racp, command)
 
-      val response = withTimeout(RACP_TIMEOUT_MS) { awaitTerminalResponse() }
-      delay(NOTIFICATION_SETTLE_MS)
-      val readings = notifications.readings()
+        val response = withTimeout(RACP_TIMEOUT_MS) { awaitTerminalResponse() }
+        delay(NOTIFICATION_SETTLE_MS)
+        val readings = notifications.endCapture()
 
-      return when (response) {
-        RacpResponse.SUCCESS -> MeterSyncResult(meterSerial, readings, noRecords = false)
-        RacpResponse.NO_RECORDS_FOUND -> MeterSyncResult(meterSerial, emptyList(), noRecords = true)
-        else -> throw MeterSyncException("Meter returned ${response.name}")
+        when (response) {
+          RacpResponse.SUCCESS -> MeterSyncResult(meterSerial, readings, noRecords = false)
+          RacpResponse.NO_RECORDS_FOUND -> MeterSyncResult(meterSerial, emptyList(), noRecords = true)
+          else -> throw MeterSyncException("Meter returned ${response.name}")
+        }
+      } catch (e: Throwable) {
+        notifications.endCapture()
+        throw e
       }
     }
 
@@ -328,15 +404,18 @@ class MeterBleClient(private val context: Context) {
       closing = true
       val current = gatt
       gatt = null
+      racpCharacteristic = null
       runCatching {
         current?.disconnect()
         current?.close()
       }
       notifications.cancel()
+      closed.complete(null)
     }
   }
 
   private companion object {
+    @Volatile private var liveConnection: LiveConnection? = null
     const val MAX_ATTEMPTS = 3
     const val BACKOFF_MS = 500L
     const val GATT_ERROR_133 = 133
