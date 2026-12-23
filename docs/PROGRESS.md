@@ -1,7 +1,7 @@
 # Progress
-Current phase: P4 live gate passed on 1 phone + emulator; two-real-phone gate pending
-Done: P2 offline app; P3 Supabase/RLS/auth/outbox/restore; P4 sharing RPCs, viewer sync cache, role-based navigation, Viewer/Emergency screens, owner sharing UI.
-Verified: unit tests (92), debug APK build, RLS SQL 88/88 local; P4 live on phone + emulator: invite/accept/revoke, Viewer API write rejected, revoke stops access; remote migration applied.
-Unverified: P4 two-real-phone gate (hardware rule in AGENTS.md). Lint still reports pre-existing BLE MissingPermission errors outside P4 files.
-Open issues: none for P4 beyond two-real-phone gate.
-Decisions: one active Viewer per Owner and one Owner per Viewer; active Viewer cannot create invites; invite codes are 10-char uppercase one-time; revoke invalidates pending codes; Viewer cache uses Room tables and clears on revoke/sign out.
+Current phase: P5 implemented; live gate pending Firebase/Supabase setup from Owner
+Done: P2 offline app; P3 Supabase/RLS/auth/outbox/restore; P4 sharing/viewer screens/gate; P5 alert schema, notify-alert Edge Function, FCM Viewer token/notifications, configurable very-high UI, sync failure notice, boot reschedule.
+Verified: unit tests (98), debug APK build, edge decision tests 9/9 via node. Migration/RLS SQL updated but not run locally (no local Postgres/Supabase CLI).
+Unverified: P5 live gate on two phones (FCM setup, webhook, low once, backfill no push, closed app/reboot); background BLE sync remains UNVERIFIED per P1.
+Next: Owner applies migration, Firebase config, deploys function/secrets, sets webhooks, then runs P5 gate.
+Decisions: low <70 fixed; very high 100-600 default 250 in alert_settings; webhook uses x-webhook-secret; unique alert_deliveries.reading_id gives once-per-reading; alert text generic with no value.

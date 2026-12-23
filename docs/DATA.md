@@ -12,11 +12,13 @@ All rows: `id` (client UUID), `owner_id`, `created_at`, `updated_at`.
 | targets | time_from, time_to, low, high |
 | shares | viewer_id, status, revoked_at |
 | device_tokens | user_id, fcm_token |
+| alert_settings | owner_id, very_high |
+| alert_deliveries | owner_id, reading_id, reading_kind, level, sent_at |
 
 - Unique: (owner_id, meter_serial, sequence_number, meter_time).
 - Edits of logs create an audit row. No hard delete of medical records from the app.
 - Room is the source of truth on the Owner phone; an outbox + WorkManager pushes upserts with retry.
 - Viewer caches read-only and shows "last synced".
 - RLS on every table: owner full access to own rows (meter_readings: select/insert only); viewer select only while share is active. Write tests for owner, viewer, revoked viewer and stranger.
-- Push: database event > Edge Function > FCM, once per reading. Notification text shows no value on the lock screen by default.
+- Push: database event > Edge Function > FCM, once per reading. Notification text shows no value on the lock screen by default. `alert_deliveries` has a unique `reading_id` to claim each reading once; `alert_settings` stores the very high threshold (default 250).
 - Only the publishable key ships in the app.

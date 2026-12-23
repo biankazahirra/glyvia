@@ -246,3 +246,102 @@ Checklist penutupan gate P4:
 - [ ] Viewer ditolak saat menulis ke API (RLS).
 - [ ] Revoke menghentikan akses Viewer dan menghapus cache Viewer.
 - [ ] Kode yang belum dipakai saat revoke tidak bisa dipakai lagi.
+
+## 11. P5 Auto sync dan alert
+
+Terapkan migrasi ketiga setelah migrasi awal dan migrasi sharing:
+
+```text
+supabase/migrations/20261223100000_alerts.sql
+```
+
+Cara A: buka **SQL Editor > New query**, salin seluruh isi file itu, lalu **Run**. Cara B: `supabase db push` dengan CLI. Jangan jalankan ulang migrasi sebelumnya. Migrasi ini membuat `alert_settings`, `alert_deliveries`, RLS, dan policy owner untuk alert settings.
+
+### 11.1 Siapkan Firebase
+
+1. Buat project Firebase, lalu tambahkan aplikasi Android dengan package `app.glyvia`.
+2. Buka **Project settings > General > Your apps**, salin nilai Android app:
+   - API key
+   - App ID
+   - Project ID
+   - Messaging sender ID
+3. Tambahkan ke `local.properties` (jangan commit file ini):
+
+```properties
+FIREBASE_API_KEY=...
+FIREBASE_APP_ID=...
+FIREBASE_PROJECT_ID=...
+FIREBASE_GCM_SENDER_ID=...
+```
+
+Aplikasi menginisialisasi Firebase dari empat nilai itu; `google-services.json` tidak diperlukan. Build ulang setelah mengubah nilainya.
+
+4. Di **Project settings > Cloud Messaging**, pastikan Cloud Messaging API aktif.
+5. Buat service account dengan akses Firebase Cloud Messaging API dan unduh JSON key-nya. Simpan file itu sebagai secret; jangan paste ke chat, log, atau Git.
+
+### 11.2 Deploy Edge Function dan secret
+
+Dari root repo, deploy function `notify-alert` tanpa verifikasi JWT Supabase (function memakai secret webhook sendiri):
+
+```powershell
+npx supabase functions deploy notify-alert --no-verify-jwt
+```
+
+Tambahkan dua secret di **Supabase Dashboard > Edge Functions > Secrets** (disarankan agar JSON service account tidak salah quoting di PowerShell):
+
+- `WEBHOOK_SECRET`: string acak panjang buatan sendiri.
+- `FCM_SERVICE_ACCOUNT`: seluruh isi JSON service account Firebase.
+
+`SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` disediakan otomatis oleh Supabase. Jangan pernah menaruh secret itu di aplikasi atau Git.
+
+Function akan:
+
+- menolak request tanpa header `x-webhook-secret` yang cocok;
+- mengabaikan control reading, reading voided, dan reading lebih dari 30 menit saat event masuk (backfill tidak dikirim urgent);
+- mengirim alert low (<70 atau status `lo`) dan very high (> threshold, default 250, atau status `hi`);
+- mengirim hanya ke Viewer dengan share aktif, sekali per reading lewat klaim unik di `alert_deliveries`;
+- mengirim FCM data-only prioritas tinggi; teks notifikasi generik tanpa nilai glukosa.
+
+### 11.3 Pasang database webhook
+
+Di **Supabase Dashboard > Database > Webhooks**, buat dua webhook dengan pengaturan sama:
+
+| Table | Events | Method | URL |
+|---|---|---|---|
+| `meter_readings` | Insert | POST | `https://<project-ref>.supabase.co/functions/v1/notify-alert` |
+| `manual_readings` | Insert | POST | `https://<project-ref>.supabase.co/functions/v1/notify-alert` |
+
+Tambahkan header:
+
+```text
+x-webhook-secret: <WEBHOOK_SECRET>
+```
+
+Jika secret salah, function mengembalikan 401. Jangan membuat webhook untuk update/delete.
+
+### 11.4 Uji gate P5 di dua HP
+
+HP Owner:
+
+1. Sign in, buka **Cloud > Alerts**, ubah very high threshold bila perlu (default 250), lalu **Save threshold**. Cek baris `alert_settings` di Table Editor.
+2. Catat reading manual rendah sintetis, misalnya 65 mg/dL.
+
+HP Viewer:
+
+3. Sign in atau accept invite, buka **Cloud > Urgent alerts**, lalu tekan **Allow notifications** dan izinkan notifikasi di Settings HP.
+4. Cek baris `device_tokens` berisi akun Viewer. Tutup aplikasi Viewer, lalu reboot HP Viewer.
+5. Minta Owner mencatat reading rendah lagi (atau pakai reading langkah 2 setelah webhook aktif). Notifikasi harus masuk satu kali, teks lock screen tanpa nilai glukosa, dan data muncul saat aplikasi dibuka.
+6. Uji backfill: masukkan reading rendah sintetis dengan `measured_at` atau `meter_time` lebih dari 30 menit lalu. Tidak boleh ada push urgent; reading tetap terlihat setelah Viewer refresh.
+7. Uji duplikat: kirim ulang event webhook untuk reading yang sama. Tidak boleh ada notifikasi kedua.
+8. Uji gagal sync: aktifkan mode pesawat di HP Owner, catat perubahan baru, lalu jalankan sync. Owner harus melihat notifikasi "Cloud sync failed" dan pesan error di layar Cloud. Perubahan tetap lokal; setelah online dan **Sync now**, error hilang.
+9. Catat bahwa Android force-stop penuh menghentikan FCM sampai aplikasi dibuka lagi; ini batasan platform.
+
+Checklist penutupan gate P5:
+
+- [ ] Migrasi `20261223100000_alerts.sql` diterapkan tanpa error.
+- [ ] Firebase config dan Edge Function secrets terpasang tanpa masuk Git.
+- [ ] Webhook untuk `meter_readings` dan `manual_readings` aktif.
+- [ ] Reading rendah mencapai Viewer tepat satu kali; teks lock screen tanpa nilai.
+- [ ] Reading backfill lebih dari 30 menit tidak mengirim push urgent.
+- [ ] Notifikasi masuk saat aplikasi Viewer tertutup dan setelah reboot.
+- [ ] Owner mendapat pemberitahuan saat sync gagal.
