@@ -1,10 +1,23 @@
 package app.glyvia.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
@@ -13,21 +26,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,8 +57,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.glyvia.R
 import app.glyvia.domain.DoseRecord
 import app.glyvia.domain.GlucoseEntry
@@ -50,9 +71,8 @@ import app.glyvia.ui.theme.HeaderHigh
 import app.glyvia.ui.theme.HeaderInRange
 import app.glyvia.ui.theme.HeaderLow
 import app.glyvia.ui.theme.LocalGlyviaTokens
-import java.time.Duration
-import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
@@ -67,8 +87,14 @@ fun HomeScreen(
 ) {
   val tokens = LocalGlyviaTokens.current
   val now = rememberNow()
-  var showManualDialog by rememberSaveable { mutableStateOf(false) }
+  var showManualSheet by rememberSaveable { mutableStateOf(false) }
   val latest = state.latestEntry
+  val zone = ZoneId.systemDefault()
+  val todayRange = remember(now / 60_000) { periodRange(HistoryPeriod.DAY, now, zone) }
+  val todayChartEntries = remember(state.entries, todayRange) {
+    state.entries.filter { !it.isControl && it.mgDl != null && it.measuredAt in todayRange.first..todayRange.second }
+      .sortedBy { it.measuredAt }
+  }
 
   Column(
     modifier = Modifier
@@ -109,7 +135,7 @@ fun HomeScreen(
         GlyviaButton("Connect meter", onConnectMeter, Modifier.fillMaxWidth())
         GlyviaButton(
           text = "Add manual reading",
-          onClick = { showManualDialog = true },
+          onClick = { showManualSheet = true },
           modifier = Modifier.fillMaxWidth(),
           containerColor = MaterialTheme.colorScheme.secondaryContainer,
           contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -131,6 +157,22 @@ fun HomeScreen(
         modifier = Modifier.padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
+        SectionCard(title = "Today") {
+          if (todayChartEntries.size < 2) {
+            Text(
+              text = if (todayChartEntries.isEmpty()) {
+                "No readings logged today yet."
+              } else {
+                "Today's chart appears after 2 readings. Logged today: ${todayChartEntries.size}."
+              },
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          } else {
+            GlucoseLineChart(todayChartEntries, HistoryPeriod.DAY, state.targets, compact = true)
+          }
+        }
+
         HomeShortcuts(onReminders = onReminders, onConnectMeter = onConnectMeter, onCloud = onCloud)
 
         if (latest.isLow) {
@@ -202,8 +244,10 @@ fun HomeScreen(
         }
 
         SectionCard(title = "Quick add") {
-          OutlinedActionButton("Add a manual reading", onClick = { showManualDialog = true })
-          OutlinedActionButton("Log carbs, ketones or a note", onClick = onAddContext)
+          ChipFlow {
+            CompactActionButton("Add a manual reading", onClick = { showManualSheet = true })
+            CompactActionButton("Log carbs, ketones or a note", onClick = onAddContext)
+          }
         }
 
         if (state.lowFlow == null && !latest.isLow && latest.isControl) {
@@ -219,13 +263,10 @@ fun HomeScreen(
     }
   }
 
-  if (showManualDialog) {
-    ManualReadingDialog(
-      onDismiss = { showManualDialog = false },
-      onSave = { value ->
-        onAddManualReading(value)
-        showManualDialog = false
-      },
+  if (showManualSheet) {
+    ManualReadingSheet(
+      onDismiss = { showManualSheet = false },
+      onSave = { value -> onAddManualReading(value) },
     )
   }
 }
@@ -245,13 +286,15 @@ private fun HomeShortcuts(
 
 @Composable
 private fun ShortcutChip(label: String, icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val interactionSource = remember { MutableInteractionSource() }
   Surface(
     onClick = onClick,
-    modifier = modifier.heightIn(min = 44.dp),
+    modifier = modifier.heightIn(min = 48.dp).pressFeedback(interactionSource),
     shape = RoundedCornerShape(50.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+    interactionSource = interactionSource,
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -284,15 +327,21 @@ fun GlucoseHeader(
   nowMillis: Long,
   bleedStatusBar: Boolean = false,
 ) {
-  val tokens = LocalGlyviaTokens.current
   val status = entry.statusLabel(target)
-  val background = when (status) {
+  val targetBackground = when (status) {
     "Low" -> HeaderLow
     "High", "Above target", "Below target" -> HeaderHigh
     else -> HeaderInRange
   }
+  val reduceMotion = rememberReducedMotion()
+  val background by animateColorAsState(
+    targetValue = targetBackground,
+    animationSpec = if (reduceMotion) snap<Color>() else tween<Color>(250),
+    label = "headerColor",
+  )
   val foreground = Color.White
   val value = entry.valueText()
+  val largeFont = LocalDensity.current.fontScale >= 1.5f
 
   Surface(
     modifier = Modifier.fillMaxWidth(),
@@ -325,35 +374,50 @@ fun GlucoseHeader(
           )
         }
       }
-      if (LocalDensity.current.fontScale >= 1.5f) {
-        Column {
-          Text(
-            text = value,
-            style = MaterialTheme.typography.displayLarge,
-            fontWeight = FontWeight.ExtraBold,
-          )
-          Text(
-            text = "mg/dL",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = foreground.copy(alpha = 0.9f),
-          )
-        }
-      } else {
-        Row(verticalAlignment = Alignment.Bottom) {
-          Text(
-            text = value,
-            style = MaterialTheme.typography.displayLarge,
-            fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.alignByBaseline(),
-          )
-          Text(
-            text = "mg/dL",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = foreground.copy(alpha = 0.9f),
-            modifier = Modifier.alignByBaseline().padding(start = 8.dp, bottom = 8.dp),
-          )
+      AnimatedContent(
+        targetState = value,
+        transitionSpec = {
+          if (reduceMotion) {
+            fadeIn(tween(200)) togetherWith fadeOut(tween(160))
+          } else {
+            val enter = fadeIn(tween(250)) + slideInVertically(tween(250)) { it / 3 }
+            val exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 3 }
+            (enter togetherWith exit) using SizeTransform(clip = false)
+          }
+        },
+        contentAlignment = Alignment.BottomStart,
+        label = "reading",
+      ) { shownValue ->
+        if (largeFont) {
+          Column {
+            Text(
+              text = shownValue,
+              style = MaterialTheme.typography.displayLarge,
+              fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+              text = "mg/dL",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = foreground.copy(alpha = 0.9f),
+            )
+          }
+        } else {
+          Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+              text = shownValue,
+              style = MaterialTheme.typography.displayLarge,
+              fontWeight = FontWeight.ExtraBold,
+              modifier = Modifier.alignByBaseline(),
+            )
+            Text(
+              text = "mg/dL",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = foreground.copy(alpha = 0.9f),
+              modifier = Modifier.alignByBaseline().padding(start = 8.dp, bottom = 8.dp),
+            )
+          }
         }
       }
       Row(
@@ -433,72 +497,137 @@ private fun DoseSummaryCard(
 
 @Composable
 fun OutlinedActionButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-  androidx.compose.material3.OutlinedButton(
+  val interactionSource = remember { MutableInteractionSource() }
+  OutlinedButton(
     onClick = onClick,
-    modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
+    modifier = modifier.fillMaxWidth().heightIn(min = 52.dp).pressFeedback(interactionSource),
     shape = RoundedCornerShape(50),
+    interactionSource = interactionSource,
   ) {
     Text(text, style = MaterialTheme.typography.labelLarge)
+  }
+}
+
+@Composable
+private fun CompactActionButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val interactionSource = remember { MutableInteractionSource() }
+  OutlinedButton(
+    onClick = onClick,
+    modifier = modifier.heightIn(min = 48.dp).pressFeedback(interactionSource),
+    shape = RoundedCornerShape(50),
+    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+    interactionSource = interactionSource,
+  ) {
+    Text(
+      text = text,
+      style = MaterialTheme.typography.labelLarge,
+      textAlign = TextAlign.Center,
+    )
   }
 }
 
 fun formatUnits(units: Double): String =
   if (units % 1.0 == 0.0) units.toInt().toString() else "%.1f".format(units)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ManualReadingDialog(
+fun ManualReadingSheet(
   onDismiss: () -> Unit,
   onSave: (Int) -> Unit,
   initialValue: String = "",
 ) {
   var text by rememberSaveable { mutableStateOf(initialValue) }
   var error by rememberSaveable { mutableStateOf<String?>(null) }
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text("Manual reading") },
-    text = {
-      Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Text(
-          "Use this if your meter isn't handy. These readings show a Manual label.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        OutlinedTextField(
-          value = text,
-          onValueChange = { newValue ->
-            text = newValue.filter { it.isDigit() }
-            error = null
-          },
-          label = { Text("Glucose (mg/dL)") },
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-          singleLine = true,
-          isError = error != null,
-        )
-        error?.let {
-          Text(
-            it,
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-          )
-        }
+  var submitted by remember { mutableStateOf(false) }
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val scope = rememberCoroutineScope()
+
+  fun submit() {
+    if (submitted) return
+    val value = text.toIntOrNull()
+    if (value == null || value !in 10..600) {
+      error = "Enter a number between 10 and 600 mg/dL"
+    } else {
+      submitted = true
+      onSave(value)
+      scope.launch {
+        sheetState.hide()
+        onDismiss()
       }
-    },
-    confirmButton = {
-      TextButton(onClick = {
-        val value = text.toIntOrNull()
-        if (value == null || value !in 10..600) {
-          error = "Enter a number between 10 and 600 mg/dL"
-        } else {
-          onSave(value)
-        }
-      }) { Text("Save") }
-    },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-  )
+    }
+  }
+
+  fun dismiss() {
+    scope.launch {
+      sheetState.hide()
+      onDismiss()
+    }
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .imePadding()
+        .verticalScroll(rememberScrollState())
+        .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Text(
+        text = "Manual reading",
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.ExtraBold,
+      )
+      Text(
+        text = "Use this if your meter isn't handy. These readings show a Manual label.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      OutlinedTextField(
+        value = text,
+        onValueChange = { newValue ->
+          text = newValue.filter { it.isDigit() }
+          error = null
+        },
+        label = { Text("Glucose (mg/dL)") },
+        textStyle = MaterialTheme.typography.headlineMedium.copy(
+          fontWeight = FontWeight.ExtraBold,
+          fontSize = 44.sp,
+          lineHeight = 52.sp,
+          textAlign = TextAlign.Center,
+        ),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { submit() }),
+        singleLine = true,
+        isError = error != null,
+        modifier = Modifier.fillMaxWidth(),
+      )
+      error?.let {
+        Text(
+          text = it,
+          color = MaterialTheme.colorScheme.error,
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+      }
+      GlyviaButton(
+        text = "Save reading",
+        onClick = { submit() },
+        enabled = !submitted,
+        modifier = Modifier.fillMaxWidth(),
+      )
+      TextButton(
+        onClick = { dismiss() },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+      ) {
+        Text("Cancel")
+      }
+    }
+  }
 }
 
 

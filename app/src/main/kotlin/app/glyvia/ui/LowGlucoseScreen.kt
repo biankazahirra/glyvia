@@ -54,7 +54,7 @@ fun LowGlucoseScreen(
   val tokens = LocalGlyviaTokens.current
   val context = LocalContext.current
   var now by remember { mutableStateOf(System.currentTimeMillis()) }
-  var showRecheckDialog by remember { mutableStateOf(false) }
+  var showRecheckSheet by remember { mutableStateOf(false) }
   var showCarbsDone by remember { mutableStateOf(false) }
 
   LaunchedEffect(flow.recheckAt) {
@@ -152,7 +152,7 @@ fun LowGlucoseScreen(
       )
       GlyviaButton(
         text = "Check glucose again now",
-        onClick = { showRecheckDialog = true },
+        onClick = { showRecheckSheet = true },
         containerColor = GlyviaInk,
         contentColor = Color.White,
         modifier = Modifier.fillMaxWidth(),
@@ -212,13 +212,10 @@ fun LowGlucoseScreen(
     }
   }
 
-  if (showRecheckDialog) {
-    ManualReadingDialog(
-      onDismiss = { showRecheckDialog = false },
-      onSave = { value ->
-        showRecheckDialog = false
-        onRecheck(value)
-      },
+  if (showRecheckSheet) {
+    ManualReadingSheet(
+      onDismiss = { showRecheckSheet = false },
+      onSave = { value -> onRecheck(value) },
     )
   }
 }

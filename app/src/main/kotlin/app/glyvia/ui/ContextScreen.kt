@@ -201,14 +201,7 @@ fun ContextScreen(
           modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
       }
-      savedMessage?.let {
-        Text(
-          it,
-          color = LocalGlyviaTokens.current.inRange,
-          fontWeight = FontWeight.Bold,
-          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
-      }
+      SavedConfirmation(savedMessage)
       GlyviaButton(
         text = "Save ${type.name.lowercase().replaceFirstChar { it.uppercase() }}",
         onClick = {

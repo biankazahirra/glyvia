@@ -2,8 +2,14 @@ package app.glyvia.ui
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -36,6 +42,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import app.glyvia.R
@@ -64,6 +71,8 @@ fun GlyviaAppUi(
   val viewerMode = state.cloud.viewerMode
   var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
   var subScreen by rememberSaveable { mutableStateOf<SubScreen?>(null) }
+  val orderedTabs = if (viewerMode) viewerTabs else ownerTabs
+  val reduceMotion = rememberReducedMotion()
 
   LaunchedEffect(viewerMode) {
     val tabs = if (viewerMode) viewerTabs else ownerTabs
@@ -152,8 +161,7 @@ fun GlyviaAppUi(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 0.dp,
       ) {
-        val tabs = if (viewerMode) viewerTabs else ownerTabs
-        tabs.forEach { option ->
+        orderedTabs.forEach { option ->
           val selected = tab == option
           NavigationBarItem(
             selected = selected,
@@ -204,7 +212,25 @@ fun GlyviaAppUi(
         )
         .background(MaterialTheme.colorScheme.background),
     ) {
-      Crossfade(targetState = tab, animationSpec = tween(180), label = "tab") { currentTab ->
+      AnimatedContent(
+        targetState = tab,
+        transitionSpec = {
+          val forward = orderedTabs.indexOf(targetState) > orderedTabs.indexOf(initialState)
+          val slideSign = if (forward == (direction == LayoutDirection.Ltr)) 1 else -1
+          if (reduceMotion) {
+            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+          } else {
+            val enter = fadeIn(tween(220)) + slideInHorizontally(tween(220)) { width ->
+              (width * 0.10f * slideSign).toInt()
+            }
+            val exit = fadeOut(tween(140)) + slideOutHorizontally(tween(140)) { width ->
+              (-width * 0.10f * slideSign).toInt()
+            }
+            (enter togetherWith exit) using SizeTransform(clip = false)
+          }
+        },
+        label = "tab",
+      ) { currentTab ->
         when (currentTab) {
           MainTab.HOME -> HomeScreen(
             state = state,

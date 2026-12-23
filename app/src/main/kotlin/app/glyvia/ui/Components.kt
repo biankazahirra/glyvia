@@ -1,7 +1,17 @@
 package app.glyvia.ui
 
+import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,15 +34,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -94,6 +117,31 @@ fun GlucoseEntry.color(target: TargetSlot? = null): Color = when {
 fun TokenColors() = LocalGlyviaTokens.current
 
 @Composable
+fun rememberReducedMotion(): Boolean {
+  val context = LocalContext.current
+  return remember(context) {
+    runCatching {
+      Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    }.getOrDefault(1f) <= 0f
+  }
+}
+
+@Composable
+fun Modifier.pressFeedback(interactionSource: MutableInteractionSource): Modifier {
+  val reduceMotion = rememberReducedMotion()
+  val pressed by interactionSource.collectIsPressedAsState()
+  val scale by animateFloatAsState(
+    targetValue = if (pressed && !reduceMotion) 0.97f else 1f,
+    animationSpec = tween(if (pressed) 80 else 140),
+    label = "pressScale",
+  )
+  return this.graphicsLayer {
+    scaleX = scale
+    scaleY = scale
+  }
+}
+
+@Composable
 fun GlyviaButton(
   text: String,
   onClick: () -> Unit,
@@ -102,15 +150,17 @@ fun GlyviaButton(
   containerColor: Color = MaterialTheme.colorScheme.primary,
   contentColor: Color = MaterialTheme.colorScheme.onPrimary,
 ) {
+  val interactionSource = remember { MutableInteractionSource() }
   Button(
     onClick = onClick,
     enabled = enabled,
     shape = RoundedCornerShape(50),
-    modifier = modifier.heightIn(min = 52.dp),
+    modifier = modifier.heightIn(min = 52.dp).pressFeedback(interactionSource),
     colors = ButtonDefaults.buttonColors(
       containerColor = containerColor,
       contentColor = contentColor,
     ),
+    interactionSource = interactionSource,
   ) {
     Text(text = text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
   }
@@ -176,6 +226,12 @@ fun RangeBar(
   val maxScale = (highTarget + 80).coerceAtLeast(highTarget + 40)
   val span = (maxScale - minScale).coerceAtLeast(1)
   val marker = ((value.coerceIn(minScale, maxScale) - minScale).toFloat() / span).coerceIn(0f, 1f)
+  val reduceMotion = rememberReducedMotion()
+  val animatedMarker by animateFloatAsState(
+    targetValue = marker,
+    animationSpec = if (reduceMotion) snap<Float>() else tween<Float>(250),
+    label = "rangeMarker",
+  )
   val lowFraction = ((lowTarget - minScale).toFloat() / span).coerceIn(0f, 1f)
   val highFraction = ((highTarget - minScale).toFloat() / span).coerceIn(0f, 1f)
   val statusText = when (status) {
@@ -202,7 +258,7 @@ fun RangeBar(
         size = Size(size.width * (highFraction - lowFraction), trackHeight),
         cornerRadius = radius,
       )
-      val markerX = (size.width * marker).coerceIn(8.dp.toPx(), size.width - 8.dp.toPx())
+      val markerX = (size.width * animatedMarker).coerceIn(8.dp.toPx(), size.width - 8.dp.toPx())
       drawCircle(color = GlyviaInk, radius = size.height * 0.42f, center = Offset(markerX, size.height / 2f))
       drawCircle(color = Color.White, radius = size.height * 0.24f, center = Offset(markerX, size.height / 2f))
     }
@@ -281,6 +337,50 @@ fun rememberNow(intervalMillis: Long = 15_000L): Long {
     }
   }
   return now.value
+}
+
+@Composable
+fun SavedConfirmation(message: String?, modifier: Modifier = Modifier) {
+  val reduceMotion = rememberReducedMotion()
+  val tokens = LocalGlyviaTokens.current
+  var lastMessage by remember { mutableStateOf(message ?: "") }
+  SideEffect { if (message != null) lastMessage = message }
+  AnimatedVisibility(
+    visible = message != null,
+    enter = if (reduceMotion) {
+      fadeIn(tween(180))
+    } else {
+      fadeIn(tween(180)) + scaleIn(tween(220), initialScale = 0.94f)
+    },
+    exit = fadeOut(tween(150)),
+    modifier = modifier,
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+      Canvas(modifier = Modifier.size(20.dp)) {
+        drawCircle(color = tokens.inRange)
+        val path = Path().apply {
+          moveTo(size.width * 0.27f, size.height * 0.52f)
+          lineTo(size.width * 0.44f, size.height * 0.68f)
+          lineTo(size.width * 0.74f, size.height * 0.34f)
+        }
+        drawPath(
+          path = path,
+          color = Color.White,
+          style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+      }
+      Text(
+        text = message ?: lastMessage,
+        style = MaterialTheme.typography.bodyMedium,
+        color = tokens.inRange,
+        fontWeight = FontWeight.Bold,
+      )
+    }
+  }
 }
 
 @Composable

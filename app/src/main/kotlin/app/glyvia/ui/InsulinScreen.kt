@@ -238,15 +238,7 @@ fun InsulinScreen(
           enabled = units > 0.0,
           modifier = Modifier.fillMaxWidth(),
         )
-        lastSaved?.let { message ->
-          Text(
-            message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = tokens.inRange,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-          )
-        }
+        SavedConfirmation(lastSaved)
         if (selectedKind == PenKind.BASAL) {
           Text(
             text = "Once your basal dose is logged today, today's basal reminder turns off.",

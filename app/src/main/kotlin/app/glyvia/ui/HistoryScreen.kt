@@ -62,7 +62,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class HistoryPeriod(val label: String) { DAY("Day"), WEEK("Week"), MONTH("Month") }
+internal enum class HistoryPeriod(val label: String) { DAY("Day"), WEEK("Week"), MONTH("Month") }
 
 @Composable
 fun HistoryScreen(
@@ -386,7 +386,7 @@ fun HistoryScreen(
   }
 }
 
-private fun periodRange(period: HistoryPeriod, nowMillis: Long, zone: ZoneId): Pair<Long, Long> {
+internal fun periodRange(period: HistoryPeriod, nowMillis: Long, zone: ZoneId): Pair<Long, Long> {
   val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
   val startDate = when (period) {
     HistoryPeriod.DAY -> today
@@ -422,10 +422,11 @@ internal fun normalizeChartPoints(points: List<Pair<Long, Int>>): List<Pair<Floa
 }
 
 @Composable
-private fun GlucoseLineChart(
+internal fun GlucoseLineChart(
   entries: List<GlucoseEntry>,
   period: HistoryPeriod,
   targets: List<TargetSlot>,
+  compact: Boolean = false,
 ) {
   val tokens = LocalGlyviaTokens.current
   val points = remember(entries) {
@@ -450,7 +451,7 @@ private fun GlucoseLineChart(
     Canvas(
       modifier = Modifier
         .fillMaxWidth()
-        .height(220.dp)
+        .height(if (compact) 120.dp else 220.dp)
         .semantics {
           contentDescription = "Glucose chart with ${points.size} readings, range $dataMin to $dataMax mg/dL, target $minTarget to $maxTarget mg/dL"
         },
@@ -510,11 +511,13 @@ private fun GlucoseLineChart(
         color = captionColor,
       )
     }
-    Text(
-      text = "Targets: $minTarget\u2013$maxTarget mg/dL \u2022 range shown: $minY\u2013$maxY mg/dL",
-      style = MaterialTheme.typography.bodySmall,
-      color = captionColor,
-    )
+    if (!compact) {
+      Text(
+        text = "Targets: $minTarget\u2013$maxTarget mg/dL \u2022 range shown: $minY\u2013$maxY mg/dL",
+        style = MaterialTheme.typography.bodySmall,
+        color = captionColor,
+      )
+    }
   }
 }
 
