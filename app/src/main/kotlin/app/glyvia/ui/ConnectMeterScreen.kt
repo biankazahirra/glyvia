@@ -69,11 +69,11 @@ fun ConnectMeterScreen(
     )
     val serial = state.syncState?.lastSerial
     if (serial != null) {
-      Text("Meter serial: $serial", style = MaterialTheme.typography.bodyMedium)
+      Text("Meter serial number: $serial", style = MaterialTheme.typography.bodyMedium)
     }
     Text(
       text = when {
-        lastSyncAt == null -> "Never synced. Data age: not synced."
+        lastSyncAt == null -> "Not synced yet."
         else -> "Last sync: ${formatDateTime(lastSyncAt)} (${formatAge(lastSyncAt, now)})"
       },
       style = MaterialTheme.typography.bodyMedium,
@@ -85,7 +85,7 @@ fun ConnectMeterScreen(
 
     SectionCard(title = "Pair and sync") {
       Text(
-        text = "Pairing uses the Accu-Chek Instant PIN on the back of the meter. Enter it in the system dialog; Glyvia never stores the PIN. The meter pairs with one device, so unpair mySugr first. Location Services must be on for the device picker.",
+        text = "Pairing needs the PIN on the back of your Accu-Chek Instant. Enter it in the phone's pairing pop-up — Glyvia never saves the PIN. The meter only pairs with one phone, so unpair it from mySugr first. Turn on Location so the phone picker can find it.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -107,25 +107,25 @@ fun ConnectMeterScreen(
         modifier = Modifier.fillMaxWidth(),
       )
       OutlinedActionButton(
-        text = if (state.scanning) "Listing services..." else "Fetch all records",
+        text = if (state.scanning) "Listing services..." else "Sync all readings",
         onClick = onFetchAll,
       )
       Text(
-        text = "Keep the meter awake and near the phone during sync. Background sync depends on the phone and is not guaranteed; use Sync meter to fetch now. A missing record means not logged, not that it was not taken.",
+        text = "Keep the meter awake and close to your phone while it syncs. Automatic sync depends on your phone and isn't guaranteed, so tap Sync meter to get readings now. A missing reading means not logged, not that it didn't happen.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
 
-    SectionCard(title = "Meter records") {
+    SectionCard(title = "Meter readings") {
       val readings = state.entries.filter { !it.isControl }
       val controls = state.entries.count { it.isControl }
-      Text("${readings.size} readings stored on this device.", style = MaterialTheme.typography.bodyMedium)
+      Text("${readings.size} readings saved on this phone.", style = MaterialTheme.typography.bodyMedium)
       if (controls > 0) {
-        Text("$controls control solution records excluded from statistics and alerts.", style = MaterialTheme.typography.bodySmall)
+        Text("$controls control solution checks don't count in stats or alerts.", style = MaterialTheme.typography.bodySmall)
       }
       if (state.entries.isEmpty()) {
-        Text("No readings yet. Pair the meter and tap Sync meter.", style = MaterialTheme.typography.bodyMedium)
+        Text("No readings yet. Pair your meter, then tap Sync meter.", style = MaterialTheme.typography.bodyMedium)
       } else {
         state.entries.take(20).forEach { entry ->
           Row(
@@ -157,11 +157,11 @@ fun ConnectMeterScreen(
 
     SectionCard(title = "Diagnostics") {
       OutlinedActionButton(
-        text = if (state.scanning) "Listing services..." else "List GATT services",
+        text = if (state.scanning) "Listing services..." else "List Bluetooth services",
         onClick = onScanGatt,
       )
       Text(
-        "Throwaway check for real hardware verification. Expected service: 0x1808 (Glucose Service).",
+        "Quick check to test with the real meter. Expected service: 0x1808 (Glucose Service).",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )

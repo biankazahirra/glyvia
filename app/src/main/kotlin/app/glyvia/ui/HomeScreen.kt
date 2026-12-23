@@ -86,7 +86,7 @@ fun HomeScreen(
       }
       if (!state.paired) {
         Text(
-          text = "Meter not paired. Readings can still be added manually and marked Manual.",
+          text = "No meter paired yet. You can still add readings by hand. They'll be marked Manual.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -96,7 +96,7 @@ fun HomeScreen(
     if (latest == null) {
       EmptyState(
         title = "No readings yet",
-        body = "Not logged. No meter readings or manual readings are stored on this device. Connect the meter or add a manual glucose value.",
+        body = "Nothing logged on this phone yet. Connect your meter or add a reading by hand to get started.",
         modifier = Modifier.padding(horizontal = 16.dp),
       )
       Column(
@@ -136,7 +136,7 @@ fun HomeScreen(
           ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
               Text("Low glucose", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-              Text("Take ${app.glyvia.domain.LowFlowRules.FAST_CARBS_GRAMS} g fast carbs and recheck in 15 minutes.", style = MaterialTheme.typography.bodyLarge)
+              Text("Have ${app.glyvia.domain.LowFlowRules.FAST_CARBS_GRAMS} g of fast carbs now, then check again in 15 minutes.", style = MaterialTheme.typography.bodyLarge)
               Button(
                 onClick = onReopenLowFlow,
                 shape = RoundedCornerShape(50),
@@ -171,17 +171,17 @@ fun HomeScreen(
 
         SectionCard(title = "Next actions") {
           GlyviaButton("Log insulin", onLogInsulin, Modifier.fillMaxWidth())
-          OutlinedActionButton("Add manual glucose", onClick = { showManualDialog = true })
-          OutlinedActionButton("Add carbs, ketone or note", onClick = onAddContext)
-          OutlinedActionButton("Connect meter / sync", onClick = onConnectMeter)
+          OutlinedActionButton("Add a manual reading", onClick = { showManualDialog = true })
+          OutlinedActionButton("Log carbs, ketones or a note", onClick = onAddContext)
+          OutlinedActionButton("Connect or sync meter", onClick = onConnectMeter)
         }
 
         if (state.lowFlow == null && !latest.isLow && latest.isControl) {
-          Text("Control solution records are excluded from statistics and alerts.", style = MaterialTheme.typography.bodySmall)
+          Text("Control solution checks don't count in your stats or alerts.", style = MaterialTheme.typography.bodySmall)
         }
 
         Text(
-          text = "Missing records mean not logged, not that nothing was taken. Fingerstick data cannot detect lows between checks or during sleep.",
+          text = "Not logged doesn't mean it didn't happen. A fingerstick check only shows that moment. It can't catch lows between checks or while you sleep.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -337,11 +337,11 @@ fun ManualReadingDialog(
   var error by rememberSaveable { mutableStateOf<String?>(null) }
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Manual glucose reading") },
+    title = { Text("Manual reading") },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-          "Use this when the meter is unavailable. Manual readings are visibly marked Manual.",
+          "Use this if your meter isn't handy. These readings show a Manual label.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -363,7 +363,7 @@ fun ManualReadingDialog(
       TextButton(onClick = {
         val value = text.toIntOrNull()
         if (value == null || value !in 10..600) {
-          error = "Enter a value from 10 to 600 mg/dL"
+          error = "Enter a number between 10 and 600 mg/dL"
         } else {
           onSave(value)
         }

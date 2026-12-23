@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
         try {
           startIntentSenderForResult(intentSender, REQUEST_ASSOCIATE, null, 0, 0, 0)
         } catch (_: Exception) {
-          viewModel.onAssociationFailed("Could not open device picker")
+          viewModel.onAssociationFailed("the device picker didn't open")
         }
       },
       onFailure = { message -> viewModel.onAssociationFailed(message) },
@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
 
   private fun handleAssociated(mac: String?, id: Int?) {
     if (mac.isNullOrBlank()) {
-      viewModel.onAssociationFailed("No meter selected")
+      viewModel.onAssociationFailed("no meter selected")
       return
     }
     association.saveAssociation(mac, id)
@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
     super.onActivityResult(requestCode, resultCode, data)
     if (requestCode != REQUEST_ASSOCIATE) return
     if (resultCode != RESULT_OK) {
-      viewModel.onAssociationFailed("Pairing cancelled")
+      viewModel.onAssociationFailed("pairing was cancelled")
       return
     }
     val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= 33) {
@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
       data?.getParcelableExtra(CompanionDeviceManager.EXTRA_DEVICE)
     }
     if (device == null) {
-      viewModel.onAssociationFailed("No meter selected")
+      viewModel.onAssociationFailed("no meter selected")
       return
     }
     val id = association.findAssociationId(device.address) ?: association.associationId()

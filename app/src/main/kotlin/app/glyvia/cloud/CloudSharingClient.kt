@@ -72,7 +72,7 @@ class CloudSharingClient(
     val response = execute("POST", "$base/rest/v1/rpc/redeem_invite", session.accessToken, body)
     val value = runCatching { JSONTokener(response).nextValue() }.getOrNull()
     return (value as? String)?.takeIf { it.isNotBlank() }
-      ?: throw CloudRestException("Unexpected cloud response", 200)
+      ?: throw CloudRestException("The cloud sent an unexpected response.", 200)
   }
 
   suspend fun revokeShare(session: CloudSession, shareId: String) {
@@ -98,7 +98,7 @@ class CloudSharingClient(
 
   suspend fun saveAlertVeryHigh(session: CloudSession, veryHigh: Int) {
     require(AlertRules.isValidVeryHigh(veryHigh)) {
-      "Very high threshold must be between ${AlertRules.MIN_VERY_HIGH} and ${AlertRules.MAX_VERY_HIGH} mg/dL"
+      "Set the very high threshold between ${AlertRules.MIN_VERY_HIGH} and ${AlertRules.MAX_VERY_HIGH} mg/dL"
     }
     val now = clock()
     execute(
@@ -144,7 +144,7 @@ class CloudSharingClient(
   private suspend fun getArray(url: String, accessToken: String): List<JSONObject> {
     val body = execute("GET", url, accessToken, null)
     val array = runCatching { JSONArray(body) }.getOrElse {
-      throw CloudRestException("Unexpected cloud response", 200)
+      throw CloudRestException("The cloud sent an unexpected response.", 200)
     }
     return List(array.length()) { array.getJSONObject(it) }
   }
@@ -170,12 +170,12 @@ class CloudSharingClient(
   }
 
   private fun errorMessage(body: String): String {
-    val json = runCatching { JSONObject(body) }.getOrNull() ?: return "Cloud request failed"
+    val json = runCatching { JSONObject(body) }.getOrNull() ?: return "Something went wrong with the cloud."
     for (key in listOf("message", "error_description", "msg", "error")) {
       val value = json.optString(key)
       if (value.isNotBlank()) return value
     }
-    return "Cloud request failed"
+    return "Something went wrong with the cloud."
   }
 }
 

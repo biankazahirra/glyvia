@@ -25,7 +25,7 @@ import app.glyvia.domain.EventType
 private enum class MainTab(val label: String) {
   HOME("Home"),
   INSULIN("Insulin"),
-  CONTEXT("Context"),
+  CONTEXT("Carbs & notes"),
   HISTORY("History"),
   VIEWER("Viewer"),
   EMERGENCY("Emergency"),

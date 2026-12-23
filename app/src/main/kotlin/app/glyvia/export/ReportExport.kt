@@ -169,7 +169,7 @@ object ReportExport {
       lines += "${iso.format(Instant.ofEpochMilli(event.occurredAt).atZone(zone))}  ${event.eventType().name}  $value  ${event.unit.orEmpty()}  ${event.tags}"
     }
     lines += ""
-    lines += "Missing records mean not logged, not that nothing was taken."
+    lines += "If something isn't logged, it doesn't mean it didn't happen."
     return lines
   }
 

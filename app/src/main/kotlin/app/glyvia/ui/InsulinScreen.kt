@@ -76,12 +76,12 @@ fun InsulinScreen(
   ) {
     Text("Log insulin", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
     Text(
-      text = "One active basal. Basal and bolus always show a text label, not only colour.",
+      text = "Pick a pen, set the units and save. You can edit or cancel a dose later.",
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-    SectionCard(title = "1. Choose pen") {
+    SectionCard(title = "1. Pick a pen") {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         activePens.forEach { pen ->
           val kind = pen.toKind()
@@ -111,7 +111,7 @@ fun InsulinScreen(
                   }
                 }
                 if (pen.discontinuedAt != null) {
-                  Text("Discontinued end of 2026. Keep for history or archive.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  Text("Not used after 2026. Keep it for your history or archive it.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
               }
               RadioButton(selected = selected, onClick = { selectedPenId = pen.id; units = 0.0; purpose = if (kind == PenKind.BASAL) DosePurpose.BASAL else DosePurpose.MEAL })
@@ -148,7 +148,7 @@ fun InsulinScreen(
           ) { Text("+", style = MaterialTheme.typography.titleLarge) }
         }
         Text(
-          text = "Step ${formatUnits(selectedPen.step)} U. Priming units are not logged here.",
+          text = "Each tap adds ${formatUnits(selectedPen.step)} U. Priming units aren't logged here.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -169,21 +169,21 @@ fun InsulinScreen(
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Switch(checked = linkReading, onCheckedChange = { linkReading = it }, enabled = state.latestEntry != null)
             Text(
-              text = state.latestEntry?.let { "Link latest reading ${it.valueText()} mg/dL" } ?: "No reading to link",
+              text = state.latestEntry?.let { "Link to latest reading (${it.valueText()} mg/dL)" } ?: "No reading to link",
               style = MaterialTheme.typography.bodyMedium,
             )
           }
         }
       }
 
-      SectionCard(title = "4. Time and save") {
+      SectionCard(title = "4. Save") {
         Text(
-          text = "Time: now (${formatClock(now)}). After saving you can edit or void it; history is kept.",
+          text = "Time: now (${formatClock(now)}). You can edit or cancel it later. It stays in your history.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         GlyviaButton(
-          text = if (units <= 0.0) "Enter units to save" else "Save ${formatUnits(units)} U \u2022 ${selectedPen.name}",
+          text = if (units <= 0.0) "Add units first" else "Save ${formatUnits(units)} U \u2022 ${selectedPen.name}",
           onClick = {
             val savedUnits = units
             val savedPenName = selectedPen.name
@@ -215,7 +215,7 @@ fun InsulinScreen(
         }
         if (selectedKind == PenKind.BASAL) {
           Text(
-            text = "Basal reminders clear automatically once a basal dose is logged today.",
+            text = "Once your basal dose is logged today, today's basal reminder turns off.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -228,7 +228,7 @@ fun InsulinScreen(
         AlertDialog(
           onDismissRequest = { pendingDuplicate = null },
           title = { Text("Possible duplicate dose") },
-          text = { Text("$warning Save only if this is a separate dose.") },
+          text = { Text("$warning Save it only if it's a separate dose.") },
           confirmButton = {
             TextButton(onClick = {
               pendingDuplicate = null
@@ -249,12 +249,12 @@ fun InsulinScreen(
               )
             }) { Text("Save anyway") }
           },
-          dismissButton = { TextButton(onClick = { pendingDuplicate = null }) { Text("Cancel") } },
+          dismissButton = { TextButton(onClick = { pendingDuplicate = null }) { Text("Go back") } },
         )
       }
     }
 
-    SectionCard(title = "Pen presets") {
+    SectionCard(title = "Your pens") {
       state.pens.filter { it.archivedAt == null }.forEach { pen ->
         val kind = pen.toKind()
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -266,14 +266,14 @@ fun InsulinScreen(
             }
           }
           Text(
-            text = "Step ${formatUnits(pen.step)} U" + (if (pen.discontinuedAt != null) " \u2022 discontinued end of 2026" else ""),
+            text = "Each tap adds ${formatUnits(pen.step)} U" + (if (pen.discontinuedAt != null) " \u2022 not used after 2026" else ""),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { editingPen = pen }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit preset") }
+            TextButton(onClick = { editingPen = pen }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit") }
             if (kind == PenKind.BASAL && !pen.active && pen.archivedAt == null) {
-              TextButton(onClick = { onSetActiveBasal(pen.id) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Make active basal") }
+              TextButton(onClick = { onSetActiveBasal(pen.id) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Use as active basal") }
             }
             if (!pen.active) {
               TextButton(onClick = { onArchivePen(pen.id) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Archive") }
@@ -285,7 +285,7 @@ fun InsulinScreen(
         }
       }
       Text(
-        text = "Switching the active basal records the date. Archived pens stay in history and are not offered for new doses.",
+        text = "The switch date is saved. Archived pens stay in your history and won't appear when logging new doses.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -353,7 +353,7 @@ fun InsulinScreen(
             Text(" Link latest reading")
           }
           Text(
-            text = "Edits keep an audit record. Voiding keeps history.",
+            text = "Changes are saved in the history. Cancelling a dose doesn't delete it.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -373,24 +373,24 @@ fun InsulinScreen(
             editingDose = null
           },
           enabled = editUnits > 0.0,
-        ) { Text("Save edit") }
+        ) { Text("Save changes") }
       },
-      dismissButton = { TextButton(onClick = { editingDose = null }) { Text("Cancel") } },
+      dismissButton = { TextButton(onClick = { editingDose = null }) { Text("Go back") } },
     )
   }
 
   voidingDose?.let { dose ->
     AlertDialog(
       onDismissRequest = { voidingDose = null },
-      title = { Text("Void this dose?") },
-      text = { Text("The dose is marked voided and stays in history and the audit log. It is not deleted.") },
+      title = { Text("Cancel this dose?") },
+      text = { Text("It'll be marked as cancelled and stay in your history. Nothing is deleted.") },
       confirmButton = {
         TextButton(onClick = {
           onVoidDose(dose.id)
           voidingDose = null
-        }) { Text("Void dose") }
+        }) { Text("Cancel dose") }
       },
-      dismissButton = { TextButton(onClick = { voidingDose = null }) { Text("Cancel") } },
+      dismissButton = { TextButton(onClick = { voidingDose = null }) { Text("Keep dose") } },
     )
   }
 }
@@ -430,7 +430,7 @@ private fun DoseRow(
     )
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
       TextButton(onClick = onEdit, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit") }
-      TextButton(onClick = onVoid, modifier = Modifier.heightIn(min = 48.dp)) { Text("Void") }
+      TextButton(onClick = onVoid, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel dose") }
     }
     androidx.compose.material3.HorizontalDivider()
   }
@@ -446,7 +446,7 @@ private fun PenPresetDialog(
   var step by remember(pen.id) { mutableStateOf(pen.step) }
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Edit pen preset") },
+    title = { Text("Edit pen") },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(
@@ -456,7 +456,7 @@ private fun PenPresetDialog(
           singleLine = true,
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
         )
-        Text("Dose step", style = MaterialTheme.typography.titleMedium)
+        Text("Each tap adds", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           FilterChip(selected = step == 1.0, onClick = { step = 1.0 }, label = { Text("1 U") })
           FilterChip(selected = step == 0.5, onClick = { step = 0.5 }, label = { Text("0.5 U") })
@@ -464,7 +464,7 @@ private fun PenPresetDialog(
       }
     },
     confirmButton = {
-      TextButton(onClick = { onSave(name, step) }, enabled = name.isNotBlank()) { Text("Save preset") }
+      TextButton(onClick = { onSave(name, step) }, enabled = name.isNotBlank()) { Text("Save") }
     },
     dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
   )

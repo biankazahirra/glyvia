@@ -63,7 +63,7 @@ fun LowGlucoseScreen(
   val remainingMillis = (flow.recheckAt - now).coerceAtLeast(0L)
   val minutes = remainingMillis / 60_000
   val seconds = (remainingMillis % 60_000) / 1000
-  val countdown = if (remainingMillis == 0L) "Recheck now" else "Recheck in %02d:%02d".format(minutes, seconds)
+  val countdown = if (remainingMillis == 0L) "Time to check again" else "Check again in %02d:%02d".format(minutes, seconds)
 
   Surface(
     modifier = Modifier.fillMaxSize(),
@@ -90,7 +90,7 @@ fun LowGlucoseScreen(
         color = Color.White,
       )
       Text(
-        text = "Take ${LowFlowRules.FAST_CARBS_GRAMS} g fast carbs now.",
+        text = "Have ${LowFlowRules.FAST_CARBS_GRAMS} g of fast carbs now.",
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
         color = Color.White,
@@ -113,7 +113,7 @@ fun LowGlucoseScreen(
         ) {
           Text(countdown, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
           Text(
-            "A notification will remind you when 15 minutes have passed.",
+            "We'll remind you when 15 minutes are up.",
             style = MaterialTheme.typography.bodyMedium,
           )
         }
@@ -121,7 +121,7 @@ fun LowGlucoseScreen(
 
       if (showCarbsDone) {
         Text(
-          "15 g fast carbs logged. Recheck when the timer ends.",
+          "15 g of fast carbs logged. Check again when the timer ends.",
           style = MaterialTheme.typography.bodyLarge,
           fontWeight = FontWeight.Bold,
           color = Color.White,
@@ -129,7 +129,7 @@ fun LowGlucoseScreen(
       }
 
       GlyviaButton(
-        text = "I took 15 g fast carbs",
+        text = "I've had 15 g of fast carbs",
         onClick = {
           onLogCarbs(LowFlowRules.FAST_CARBS_GRAMS.toDouble())
           showCarbsDone = true
@@ -139,7 +139,7 @@ fun LowGlucoseScreen(
         modifier = Modifier.fillMaxWidth(),
       )
       GlyviaButton(
-        text = "Recheck glucose now",
+        text = "Check glucose again now",
         onClick = { showRecheckDialog = true },
         containerColor = Color(0xFF14213D),
         contentColor = Color.White,
@@ -150,7 +150,7 @@ fun LowGlucoseScreen(
         shape = RoundedCornerShape(50),
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-      ) { Text("Start 15 min timer again", fontWeight = FontWeight.Bold) }
+      ) { Text("Restart 15 min timer", fontWeight = FontWeight.Bold) }
 
       OutlinedButton(
         onClick = {
@@ -160,7 +160,7 @@ fun LowGlucoseScreen(
           try {
             context.startActivity(intent)
           } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, "No messaging app available.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "No messaging app found on this phone.", Toast.LENGTH_SHORT).show()
           }
         },
         shape = RoundedCornerShape(50),
@@ -185,7 +185,7 @@ fun LowGlucoseScreen(
       }
 
       Text(
-        text = "If a recheck is still below 70 mg/dL, treat 15 g fast carbs again and repeat the recheck.",
+        text = "If it's still below 70 mg/dL when you check again, have 15 g of fast carbs and check again.",
         style = MaterialTheme.typography.bodyMedium,
         color = Color.White,
         textAlign = TextAlign.Start,

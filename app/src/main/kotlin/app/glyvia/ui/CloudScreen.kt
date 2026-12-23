@@ -101,9 +101,9 @@ fun CloudScreen(
     )
     Text(
       text = if (state.viewerMode) {
-        "This phone shows data the Owner shares with you. It cannot change the Owner's records."
+        "This phone shows the data the Owner shares with you. It can't change the Owner's records."
       } else {
-        "Back up and restore your Glyvia data with your own Supabase project."
+        "Back up your Glyvia data so it's safe if you change phones."
       },
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -124,7 +124,7 @@ fun CloudScreen(
       state.email == null -> {
         SectionCard(title = "Sign in") {
           Text(
-            "Use your Supabase account email and password. Offline logging keeps working without signing in.",
+            "Use the email and password you signed up with. You can keep logging without signing in — entries stay on this phone until you do.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -162,7 +162,7 @@ fun CloudScreen(
             Text("Create account", style = MaterialTheme.typography.labelLarge)
           }
           Text(
-            "Viewer: create an account, sign in, then enter the invite code from the Owner.",
+            "Viewer? Create an account, sign in, then enter the invite code from the Owner.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -174,9 +174,9 @@ fun CloudScreen(
           Text(state.email ?: "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
           Text(
             if (state.viewerMode) {
-              "This account is a read-only Viewer on this phone."
+              "This account is set up as a read-only Viewer on this phone."
             } else {
-              "This account is in Owner mode on this phone for backup, restore and sharing."
+              "This account is the Owner on this phone, for backup and sharing."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -195,19 +195,19 @@ fun CloudScreen(
           SectionCard(title = "Viewer mode") {
             if (state.accessRevoked) {
               Text(
-                "The Owner revoked access. Cached shared data was removed. Enter a new invite code from the Owner to reconnect.",
+                "The Owner removed your access. Shared data saved on this phone has been cleared. Enter a new invite code from the Owner to reconnect.",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.error,
               )
             } else {
               Text(
-                "Shared data is read-only on this phone. Pull the latest records with Refresh data.",
+                "Shared data is read-only on this phone. Tap Refresh data to get the latest.",
                 style = MaterialTheme.typography.bodyMedium,
               )
             }
             Text(
-              "Fingerstick data cannot detect lows between checks or during sleep.",
+              "A fingerstick check only shows that moment. It can't catch lows between checks or while you sleep.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -215,12 +215,12 @@ fun CloudScreen(
 
           SectionCard(title = "Urgent alerts") {
             Text(
-              "Alerts tell you when the Owner has a low or very high reading. Lock-screen text never shows the glucose value.",
+              "You'll get an alert when the Owner has a low or very high reading. Your lock screen never shows the glucose value.",
               style = MaterialTheme.typography.bodyMedium,
             )
             if (notificationsGranted) {
               Text(
-                "Notifications are allowed on this phone.",
+                "Notifications are on.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -252,7 +252,7 @@ fun CloudScreen(
             )
             state.lastError?.let { error ->
               Text(
-                text = "Last refresh failed: $error. Showing cached data.",
+                text = "Couldn't refresh: $error. Showing the last saved data.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
               )
@@ -267,7 +267,7 @@ fun CloudScreen(
         } else {
           SectionCard(title = "Sharing") {
             Text(
-              "Invite one Viewer to see readings, insulin, carbs, shared notes and the emergency card. A Viewer cannot edit your data.",
+              "Invite one Viewer to see your readings, insulin, carbs, shared notes and the emergency card. A Viewer can't edit your data.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -279,7 +279,7 @@ fun CloudScreen(
                   fontWeight = FontWeight.Bold,
                 )
                 Text(
-                  "This Viewer can read your shared data until you revoke access.",
+                  "This Viewer can see your shared data until you remove them.",
                   style = MaterialTheme.typography.bodyMedium,
                 )
                 OutlinedButton(
@@ -289,7 +289,7 @@ fun CloudScreen(
                   colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                   modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) {
-                  Text("Revoke Viewer access", style = MaterialTheme.typography.labelLarge)
+                  Text("Remove Viewer", style = MaterialTheme.typography.labelLarge)
                 }
               }
               state.inviteCode != null -> {
@@ -306,7 +306,7 @@ fun CloudScreen(
                   )
                 }
                 Text(
-                  "Give this code to your Viewer once. It works one time. Creating a new code cancels this one.",
+                  "Give this code to your Viewer. It only works once. Making a new code cancels this one.",
                   style = MaterialTheme.typography.bodyMedium,
                 )
                 OutlinedButton(
@@ -321,7 +321,7 @@ fun CloudScreen(
               else -> {
                 Text(
                   if (state.hasRevokedShare) {
-                    "Viewer access was revoked. Create a new code to invite again."
+                    "You removed the Viewer. Create a new code to invite them again."
                   } else {
                     "No Viewer connected."
                   },
@@ -338,7 +338,7 @@ fun CloudScreen(
             }
             state.sharingError?.let { error ->
               Text(
-                text = "Sharing: $error",
+                text = "Sharing didn't work: $error",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -358,7 +358,7 @@ fun CloudScreen(
 
           SectionCard(title = "Alerts") {
             Text(
-              "Viewer push alerts for readings below 70 mg/dL and readings above your very high threshold. Readings older than 30 minutes at sync time are listed, not pushed.",
+              "Your Viewer gets an alert for readings below 70 mg/dL or above your very high threshold. Readings older than 30 minutes when syncing show up in the app, but don't send an alert.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -372,7 +372,7 @@ fun CloudScreen(
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
             Text(
-              "Default 250 mg/dL. Allowed range 100 to 600 mg/dL.",
+              "Default is 250 mg/dL. You can set it from 100 to 600 mg/dL.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -389,9 +389,9 @@ fun CloudScreen(
           SectionCard(title = "Sync") {
             Text(
               text = if (state.pendingCount == 0) {
-                "All changes uploaded."
+                "Everything is backed up."
               } else {
-                "${state.pendingCount} ${if (state.pendingCount == 1) "change" else "changes"} waiting to upload."
+                "${state.pendingCount} ${if (state.pendingCount == 1) "change" else "changes"} waiting to back up."
               },
               style = MaterialTheme.typography.bodyMedium,
               fontWeight = FontWeight.SemiBold,
@@ -403,7 +403,7 @@ fun CloudScreen(
             )
             state.lastError?.let { error ->
               Text(
-                text = "Last sync failed: $error. Changes stay on this phone. Tap Sync now to retry.",
+                text = "Couldn't sync: $error. Your changes are still on this phone. Tap Sync now to try again.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
               )
@@ -417,7 +417,7 @@ fun CloudScreen(
           }
 
           Text(
-            text = "Cloud sync needs a network connection. Offline logs stay on this phone and upload later.",
+            text = "Syncing needs an internet connection. Anything you log offline stays on this phone and backs up later.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -432,13 +432,13 @@ fun CloudScreen(
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
       ) {
         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-        Text("Working...", style = MaterialTheme.typography.bodyMedium)
+        Text("One moment...", style = MaterialTheme.typography.bodyMedium)
       }
     }
 
     state.error?.let { error ->
       Text(
-        text = "Error: $error",
+        text = error,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.error,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -458,16 +458,16 @@ fun CloudScreen(
   if (confirmRevoke) {
     AlertDialog(
       onDismissRequest = { confirmRevoke = false },
-      title = { Text("Revoke Viewer access?") },
+      title = { Text("Remove this Viewer?") },
       text = {
-        Text("The Viewer will lose access when their app next refreshes. They can only return with a new invite code.")
+        Text("They'll lose access the next time their app refreshes. They can only come back with a new invite code.")
       },
       confirmButton = {
         TextButton(onClick = {
           confirmRevoke = false
           onRevokeViewer()
         }) {
-          Text("Revoke", color = MaterialTheme.colorScheme.error)
+          Text("Remove Viewer", color = MaterialTheme.colorScheme.error)
         }
       },
       dismissButton = {
@@ -486,7 +486,7 @@ private fun AcceptInviteCard(
 ) {
   SectionCard(title = "Have an invite code?") {
     Text(
-      "To use this phone as a read-only Viewer, sign in or create the Viewer's account, then enter the one-time code from the Owner. Entering a code switches this phone to Viewer mode.",
+      "To use this phone as a read-only Viewer, sign in or create the Viewer's account, then enter the one-time code from the Owner. Entering a code will switch this phone to Viewer mode.",
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -508,7 +508,7 @@ private fun AcceptInviteCard(
       shape = RoundedCornerShape(50),
       modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
     ) {
-      Text("Accept invite as Viewer", style = MaterialTheme.typography.labelLarge)
+      Text("Use code and switch to Viewer", style = MaterialTheme.typography.labelLarge)
     }
   }
 }

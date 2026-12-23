@@ -344,9 +344,9 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
             busy = false,
             email = null,
             message = if (wasViewer) {
-              "Signed out. Cached Viewer data was cleared."
+              "Signed out. Shared data saved on this phone was cleared."
             } else {
-              "Signed out. Local data stays on this phone."
+              "Signed out. Your data stays on this phone."
             },
             error = null,
             viewerMode = false,
@@ -372,10 +372,10 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
       try {
         if (uiState.cloud.viewerMode) {
           val result = withContext(Dispatchers.IO) { viewerSyncManager.refresh() }
-          finishViewerSync(result, "Viewer data updated.")
+          finishViewerSync(result, "Shared data is up to date.")
         } else {
           val result = withContext(Dispatchers.IO) { cloudSyncManager.reconcileAfterSignIn() }
-          finishCloudSync(result, "Sync complete.")
+          finishCloudSync(result, "All synced.")
           if (result is UploadResult.Success) refreshOwnerSharing()
         }
       } catch (e: Exception) {
@@ -392,7 +392,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
       try {
         val session = withContext(Dispatchers.IO) { cloudAuth.ensureFreshSession() }
         if (session == null) {
-          uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in to create an invite code."))
+          uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in first to create an invite code."))
           return@launch
         }
         val code = withContext(Dispatchers.IO) { cloudSharing.createInvite(session) }
@@ -400,7 +400,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
         uiState = uiState.copy(
           cloud = uiState.cloud.copy(
             busy = false,
-            message = "Invite code created. Give it to your Viewer.",
+            message = "Invite code ready. Give it to your Viewer.",
             error = null,
             inviteCode = sharing.pendingInviteCode ?: code,
             activeShareId = sharing.activeShareId,
@@ -423,14 +423,14 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
       try {
         val session = withContext(Dispatchers.IO) { cloudAuth.ensureFreshSession() }
           ?: run {
-            uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in to revoke Viewer access."))
+            uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in first to remove the Viewer."))
             return@launch
           }
         withContext(Dispatchers.IO) { cloudSharing.revokeShare(session, shareId) }
         uiState = uiState.copy(
           cloud = uiState.cloud.copy(
             busy = false,
-            message = "Viewer access revoked.",
+            message = "Viewer removed.",
             error = null,
             inviteCode = null,
             activeShareId = null,
@@ -462,7 +462,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
       try {
         val session = withContext(Dispatchers.IO) { cloudAuth.ensureFreshSession() }
         if (session == null) {
-          uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in to save alert settings."))
+          uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in first to save alert settings."))
           return@launch
         }
         withContext(Dispatchers.IO) { cloudSharing.saveAlertVeryHigh(session, value) }
@@ -470,7 +470,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
         uiState = uiState.copy(
           cloud = uiState.cloud.copy(
             busy = false,
-            message = "Very high alert threshold saved.",
+            message = "Very high alert saved.",
             error = null,
             veryHighThreshold = value,
           ),
@@ -494,7 +494,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
       try {
         val session = withContext(Dispatchers.IO) { cloudAuth.ensureFreshSession() }
         if (session == null) {
-          uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in to accept an invite code."))
+          uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in first to use an invite code."))
           return@launch
         }
         val ownerId = withContext(Dispatchers.IO) { cloudSharing.redeemInvite(session, cleanCode) }
@@ -534,7 +534,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch {
       try {
         val result = withContext(Dispatchers.IO) { viewerSyncManager.refresh() }
-        finishViewerSync(result, if (silent) "" else "Viewer data updated.")
+        finishViewerSync(result, if (silent) "" else "Shared data is up to date.")
       } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
         failCloud(e)
@@ -561,10 +561,10 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
         )
       }
       ViewerSyncResult.SignedOut -> {
-        uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in to sync."))
+        uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in first to sync."))
       }
       ViewerSyncResult.Revoked -> {
-        cloudStatusStore.recordError("Viewer access revoked")
+        cloudStatusStore.recordError("The Owner removed your access")
         viewModelScope.launch {
           withContext(Dispatchers.IO) { runCatching { viewerPushRegistrar.unregisterCurrentToken() } }
         }
@@ -573,7 +573,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
             busy = false,
             message = null,
             error = null,
-            lastError = "Viewer access revoked",
+            lastError = "The Owner removed your access",
             viewerMode = true,
             accessRevoked = true,
             inviteCode = null,
@@ -623,7 +623,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
         )
       }
       UploadResult.SignedOut -> {
-        uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in to sync."))
+        uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in first to sync."))
       }
       is UploadResult.Failed -> {
         if (cloudStatusStore.recordError(result.message)) {
@@ -653,8 +653,8 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   private fun cloudMessage(error: Exception): String = when (error) {
-    is CloudAuthException, is CloudNetworkException, is CloudRestException -> error.message ?: "Cloud request failed"
-    else -> "Cloud request failed"
+    is CloudAuthException, is CloudNetworkException, is CloudRestException -> error.message ?: "Something went wrong with the cloud sync."
+    else -> "Something went wrong with the cloud sync."
   }
 
   fun refreshMeterState() {
@@ -799,24 +799,24 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun onAssociationFailed(message: String) {
-    uiState = uiState.copy(meterStatus = "Pairing failed: $message", bonding = false)
+    uiState = uiState.copy(meterStatus = "Couldn't pair: $message", bonding = false)
   }
 
   fun onAssociated(mac: String?, id: Int?) {
     if (mac.isNullOrBlank()) {
-      uiState = uiState.copy(meterStatus = "Pairing failed: no meter selected")
+      uiState = uiState.copy(meterStatus = "Couldn't pair: no meter selected")
       return
     }
     association.saveAssociation(mac, id)
     association.ensureObserving()
     val device = association.associatedDevice()
     if (device == null) {
-      uiState = uiState.copy(meterStatus = "Pairing failed: meter not found")
+      uiState = uiState.copy(meterStatus = "Couldn't pair: meter not found")
       return
     }
     if (bondJob?.isActive == true) return
     bondJob = viewModelScope.launch {
-      uiState = uiState.copy(bonding = true, paired = true, meterStatus = "Pairing with meter. Enter the meter PIN in the system dialog.")
+      uiState = uiState.copy(bonding = true, paired = true, meterStatus = "Pairing with your meter. Enter the PIN from the back of the meter in the phone pop-up.")
       val alreadyBonded = runCatching {
         device.bondState == BluetoothDevice.BOND_BONDED
       }.getOrDefault(false)
@@ -825,7 +825,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
       uiState = uiState.copy(
         bonding = false,
         paired = association.associatedMac() != null,
-        meterStatus = if (bonded) "Meter paired. Ready to sync." else "Pairing failed or cancelled.",
+        meterStatus = if (bonded) "Meter paired. Ready to sync." else "Pairing didn't finish. Try again.",
       )
       if (bonded) MeterBackgroundService.start(app)
     }
@@ -833,20 +833,20 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
 
   fun syncMeter(forceAll: Boolean = false) {
     if (uiState.syncing || uiState.bonding) return
-    uiState = uiState.copy(syncing = true, meterStatus = if (forceAll) "Fetching all meter records..." else "Syncing with meter...")
+    uiState = uiState.copy(syncing = true, meterStatus = if (forceAll) "Loading all meter readings..." else "Syncing with your meter...")
     viewModelScope.launch {
       try {
         val summary = MeterSyncManager(app).sync(forceAll)
         val message = when {
-          summary.noRecords -> "No records found on the meter."
-          summary.fetched == 0 -> "No new records."
-          else -> "Fetched ${summary.fetched}, added ${summary.added}. Total ${summary.total}."
+          summary.noRecords -> "No readings found on the meter."
+          summary.fetched == 0 -> "No new readings."
+          else -> "Checked ${summary.fetched} readings, added ${summary.added} new. ${summary.total} saved in total."
         }
         uiState = uiState.copy(syncing = false, meterStatus = message)
       } catch (_: SecurityException) {
-        uiState = uiState.copy(syncing = false, meterStatus = "Sync failed: Bluetooth permission missing.")
+        uiState = uiState.copy(syncing = false, meterStatus = "Couldn't sync: Bluetooth permission is missing.")
       } catch (e: Exception) {
-        uiState = uiState.copy(syncing = false, meterStatus = "Sync failed: ${e.message ?: "unknown error"}")
+        uiState = uiState.copy(syncing = false, meterStatus = "Couldn't sync: ${e.message ?: "unknown error"}")
       }
     }
   }
@@ -854,18 +854,18 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
   fun scanServices() {
     if (uiState.scanning) return
     val device = association.associatedDevice() ?: run {
-      uiState = uiState.copy(meterStatus = "Pair the meter before scanning services.")
+      uiState = uiState.copy(meterStatus = "Pair your meter before listing services.")
       return
     }
-    uiState = uiState.copy(scanning = true, services = emptyList(), meterStatus = "Listing GATT services...")
+    uiState = uiState.copy(scanning = true, services = emptyList(), meterStatus = "Listing Bluetooth services...")
     viewModelScope.launch {
       try {
         val services = withContext(Dispatchers.IO) { scanner.scan(device) }
-        uiState = uiState.copy(scanning = false, services = services, meterStatus = "GATT services listed.")
+        uiState = uiState.copy(scanning = false, services = services, meterStatus = "Bluetooth services listed.")
       } catch (_: SecurityException) {
-        uiState = uiState.copy(scanning = false, meterStatus = "Scan failed: Bluetooth permission missing.")
+        uiState = uiState.copy(scanning = false, meterStatus = "Couldn't list services: Bluetooth permission is missing.")
       } catch (e: Exception) {
-        uiState = uiState.copy(scanning = false, meterStatus = "Scan failed: ${e.message ?: "unknown error"}")
+        uiState = uiState.copy(scanning = false, meterStatus = "Couldn't list services: ${e.message ?: "unknown error"}")
       }
     }
   }

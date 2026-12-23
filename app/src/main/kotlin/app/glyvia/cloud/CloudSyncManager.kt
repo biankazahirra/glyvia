@@ -57,9 +57,9 @@ class CloudSyncManager(
     val session = try {
       sessionProvider()
     } catch (e: CloudNetworkException) {
-      return UploadResult.Failed(e.message ?: "Could not reach cloud", retryable = true)
+      return UploadResult.Failed(e.message ?: "Couldn't reach the cloud. Check your connection.", retryable = true)
     } catch (e: CloudAuthException) {
-      return UploadResult.Failed(e.message ?: "Sign in failed", retryable = e.isRetryable())
+      return UploadResult.Failed(e.message ?: "Couldn't sign in.", retryable = e.isRetryable())
     } ?: return UploadResult.SignedOut
     return uploadWithSession(session)
   }
@@ -68,9 +68,9 @@ class CloudSyncManager(
     val session = try {
       sessionProvider()
     } catch (e: CloudNetworkException) {
-      return UploadResult.Failed(e.message ?: "Could not reach cloud", retryable = true)
+      return UploadResult.Failed(e.message ?: "Couldn't reach the cloud. Check your connection.", retryable = true)
     } catch (e: CloudAuthException) {
-      return UploadResult.Failed(e.message ?: "Sign in failed", retryable = e.isRetryable())
+      return UploadResult.Failed(e.message ?: "Couldn't sign in.", retryable = e.isRetryable())
     } ?: return UploadResult.SignedOut
     return try {
       val snapshot = rest.fetchSnapshot(session.accessToken)
@@ -86,11 +86,11 @@ class CloudSyncManager(
     } catch (e: CloudRestException) {
       restFailure(e)
     } catch (e: CloudNetworkException) {
-      UploadResult.Failed(e.message ?: "Could not reach cloud", retryable = true)
+      UploadResult.Failed(e.message ?: "Couldn't reach the cloud. Check your connection.", retryable = true)
     } catch (e: CloudAuthException) {
-      UploadResult.Failed(e.message ?: "Sign in failed", retryable = e.isRetryable())
+      UploadResult.Failed(e.message ?: "Couldn't sign in.", retryable = e.isRetryable())
     } catch (_: JSONException) {
-      UploadResult.Failed("Unexpected cloud response", retryable = false)
+      UploadResult.Failed("The cloud sent an unexpected response.", retryable = false)
     }
   }
 
@@ -105,9 +105,9 @@ class CloudSyncManager(
         if (e.statusCode == 401 || e.statusCode == 403 || failure.retryable) return failure
         firstFailure = firstFailure ?: failure
       } catch (e: CloudNetworkException) {
-        return UploadResult.Failed(e.message ?: "Could not reach cloud", retryable = true)
+        return UploadResult.Failed(e.message ?: "Couldn't reach the cloud. Check your connection.", retryable = true)
       } catch (e: CloudAuthException) {
-        return UploadResult.Failed(e.message ?: "Sign in failed", retryable = e.isRetryable())
+        return UploadResult.Failed(e.message ?: "Couldn't sign in.", retryable = e.isRetryable())
       }
     }
     return firstFailure ?: UploadResult.Success(uploaded)
@@ -131,7 +131,7 @@ class CloudSyncManager(
   }
 
   private fun restFailure(e: CloudRestException): UploadResult.Failed = UploadResult.Failed(
-    e.message ?: "Cloud request failed",
+    e.message ?: "Something went wrong with the cloud sync.",
     retryable = e.statusCode >= 500 || e.statusCode == 408 || e.statusCode == 429,
   )
 

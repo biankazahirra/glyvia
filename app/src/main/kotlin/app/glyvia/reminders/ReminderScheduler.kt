@@ -176,7 +176,7 @@ object ReminderScheduler {
       context = context,
       id = ReminderRules.ID_LOW_FLOW,
       channel = ReminderRules.CHANNEL_LOW_FLOW,
-      title = "Recheck your glucose now",
+      title = "Time to check your glucose again",
       text = "15 minutes have passed since a low reading. ${LowFlowRules.EMERGENCY_TEXT}",
     )
   }
@@ -186,8 +186,8 @@ object ReminderScheduler {
       context = context,
       id = ReminderRules.ID_GLUCOSE,
       channel = ReminderRules.CHANNEL_GLUCOSE,
-      title = "Time to check glucose",
-      text = "Open Glyvia and log your current glucose.",
+      title = "Time to check your glucose",
+      text = "Open Glyvia and log your glucose.",
     )
   }
 
@@ -197,7 +197,7 @@ object ReminderScheduler {
       id = ReminderRules.ID_BASAL,
       channel = ReminderRules.CHANNEL_BASAL,
       title = "Basal dose reminder",
-      text = "Your basal dose has not been logged today. Open Glyvia to log it.",
+      text = "Nothing logged for your basal dose today. Open Glyvia to log it.",
     )
   }
 

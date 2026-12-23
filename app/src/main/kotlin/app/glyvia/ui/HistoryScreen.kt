@@ -86,7 +86,7 @@ fun HistoryScreen(
               ?: error("Could not open file")
           }
         }
-        exportMessage = result.fold({ "CSV exported." }, { "CSV export failed: ${it.message ?: "unknown error"}" })
+        exportMessage = result.fold({ "CSV saved." }, { "Couldn't save the CSV: ${it.message ?: "unknown error"}" })
       }
     }
   }
@@ -107,7 +107,7 @@ fun HistoryScreen(
             )
           }
         }
-        exportMessage = result.fold({ "PDF exported." }, { "PDF export failed: ${it.message ?: "unknown error"}" })
+        exportMessage = result.fold({ "PDF saved." }, { "Couldn't save the PDF: ${it.message ?: "unknown error"}" })
       }
     }
   }
@@ -122,7 +122,7 @@ fun HistoryScreen(
     state.events.firstOrNull { it.voidedAt == null && it.eventType() == EventType.HBA1C }
   }
   val activeBasal = state.activeBasalPen
-  val targetNote = "Initial defaults 80-130 before meals and below 180 after: confirm with a clinician."
+  val targetNote = "Starting targets: 80–130 before meals and under 180 after meals. Check these with your clinician."
 
   Column(
     modifier = Modifier
@@ -154,7 +154,7 @@ fun HistoryScreen(
         StatBlock("Lab HbA1c", latestHba1c?.value?.let { "%.1f%%".format(it) } ?: "Not logged", Modifier.weight(1f))
       }
       Text(
-        text = "A low is under 70 mg/dL. Control solution records are excluded.",
+        text = "A low is under 70 mg/dL. Control solution checks don't count.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -163,7 +163,7 @@ fun HistoryScreen(
     SectionCard(title = "Glucose chart") {
       if (chartEntries.size < 2) {
         Text(
-          "Need at least 2 readings in this period to draw the chart. Checks logged: ${chartEntries.size}.",
+          "Add at least 2 readings in this period to see a chart. Logged so far: ${chartEntries.size}.",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -191,7 +191,7 @@ fun HistoryScreen(
           ) {
             Text("${bucket.label} (${bucket.fromHour}:00\u2013${bucket.toHour}:00)", style = MaterialTheme.typography.bodyMedium)
             Text(
-              text = if (bucket.count == 0) "No checks" else "${bucket.count} checks \u2022 avg ${bucket.average?.toInt() ?: "--"}",
+              text = if (bucket.count == 0) "Nothing logged" else "${bucket.count} checks \u2022 avg ${bucket.average?.toInt() ?: "--"}",
               style = MaterialTheme.typography.bodyMedium,
               fontWeight = FontWeight.SemiBold,
             )
@@ -202,7 +202,7 @@ fun HistoryScreen(
 
     SectionCard(title = "Export") {
       Text(
-        "Export readings, insulin and events for your clinician. Files stay on this device unless you share them.",
+        "Export your readings, insulin and events for your clinician. Files stay on this phone unless you share them.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -212,7 +212,7 @@ fun HistoryScreen(
         Text(message, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
       }
     }
-    SectionCard(title = "Targets by time of day") {
+    SectionCard(title = "Your targets by time of day") {
       Text(targetNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       state.targets.forEach { target ->
         Row(
@@ -232,7 +232,7 @@ fun HistoryScreen(
     SectionCard(title = "Manual readings") {
       val manuals = entries.filter { it.isManual }
       if (manuals.isEmpty()) {
-        Text("No manual readings logged. Missing records mean not logged, not that nothing was taken.", style = MaterialTheme.typography.bodyMedium)
+        Text("No manual readings logged. Not logged doesn't mean it didn't happen.", style = MaterialTheme.typography.bodyMedium)
       } else {
         manuals.take(30).forEach { entry ->
           Row(
@@ -244,7 +244,7 @@ fun HistoryScreen(
               Text(formatDateTime(entry.measuredAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick = { editingManual = entry }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit") }
-            TextButton(onClick = { voidingManual = entry }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Void") }
+            TextButton(onClick = { voidingManual = entry }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
           }
         }
       }
@@ -252,7 +252,7 @@ fun HistoryScreen(
 
     SectionCard(title = "Readings") {
       if (entries.isEmpty()) {
-        Text("No readings yet. Missing records mean not logged.", style = MaterialTheme.typography.bodyMedium)
+        Text("No readings yet. Not logged doesn't mean it didn't happen.", style = MaterialTheme.typography.bodyMedium)
       } else {
         entries.take(40).forEach { entry ->
           Row(
@@ -314,7 +314,7 @@ fun HistoryScreen(
             Text(" Move time to now")
           }
           Text(
-            "Edit keeps an audit record. Meter readings are immutable.",
+            "Changes are saved in the history. Meter readings can't be changed.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -329,24 +329,24 @@ fun HistoryScreen(
               editingManual = null
             }
           },
-        ) { Text("Save edit") }
+        ) { Text("Save changes") }
       },
-      dismissButton = { TextButton(onClick = { editingManual = null }) { Text("Cancel") } },
+      dismissButton = { TextButton(onClick = { editingManual = null }) { Text("Go back") } },
     )
   }
 
   voidingManual?.let { entry ->
     AlertDialog(
       onDismissRequest = { voidingManual = null },
-      title = { Text("Void this manual reading?") },
-      text = { Text("The reading is marked voided and kept in history and the audit log. It is not deleted.") },
+      title = { Text("Cancel this reading?") },
+      text = { Text("It'll be marked as cancelled and stay in your history. Nothing is deleted.") },
       confirmButton = {
         TextButton(onClick = {
           onVoidManual(entry.id)
           voidingManual = null
-        }) { Text("Void reading") }
+        }) { Text("Cancel reading") }
       },
-      dismissButton = { TextButton(onClick = { voidingManual = null }) { Text("Cancel") } },
+      dismissButton = { TextButton(onClick = { voidingManual = null }) { Text("Keep reading") } },
     )
   }
 }
@@ -465,7 +465,7 @@ private fun TargetEditDialog(
         val low = lowText.toIntOrNull()
         val high = highText.toIntOrNull()
         if (low == null || high == null || low !in 20..400 || high !in 20..400 || low >= high) {
-          error = "Enter targets from 20 to 400 with low below high"
+          error = "Use numbers from 20 to 400, with the low target below the high target"
         } else {
           onSave(low, high)
         }

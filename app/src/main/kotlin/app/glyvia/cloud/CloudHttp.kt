@@ -20,7 +20,7 @@ class UrlConnectionCloudHttp : CloudHttp {
     val connection = try {
       URL(url).openConnection() as HttpURLConnection
     } catch (_: IOException) {
-      throw CloudNetworkException("Could not reach cloud")
+      throw CloudNetworkException("Couldn't reach the cloud. Check your connection.")
     } catch (_: IllegalArgumentException) {
       throw CloudNetworkException("Invalid cloud address")
     }
@@ -40,7 +40,7 @@ class UrlConnectionCloudHttp : CloudHttp {
       val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
       return HttpResult(status, text)
     } catch (_: IOException) {
-      throw CloudNetworkException("Could not reach cloud")
+      throw CloudNetworkException("Couldn't reach the cloud. Check your connection.")
     } finally {
       connection.disconnect()
     }

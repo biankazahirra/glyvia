@@ -60,7 +60,7 @@ fun RemindersScreen(
     TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("\u2039 Back") }
     Text("Reminders", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
     Text(
-      text = "Notifications work offline on this phone. No values appear on the lock screen.",
+      text = "Reminders work without internet. Your lock screen never shows a glucose value.",
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -68,7 +68,7 @@ fun RemindersScreen(
     if (!hasNotificationPermission) {
       SectionCard(title = "Notification permission") {
         Text(
-          "Android needs permission to show reminder notifications.",
+          "Allow notifications so your reminders can show up.",
           style = MaterialTheme.typography.bodyMedium,
         )
         GlyviaButton(
@@ -103,7 +103,7 @@ fun RemindersScreen(
         }
       }
       Text(
-        text = "The reminder repeats at this interval and is scheduled from now when changed.",
+        text = "The timer restarts from now whenever you change this.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -141,7 +141,7 @@ fun RemindersScreen(
         ) { Text("+ 30 min") }
       }
       Text(
-        text = "The basal reminder clears once a basal dose is logged today. If no basal is logged today, it notifies at this time.",
+        text = "This reminder turns off for today once a basal dose is logged. If nothing is logged, it'll ping you at this time.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )

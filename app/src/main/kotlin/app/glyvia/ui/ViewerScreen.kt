@@ -55,7 +55,7 @@ fun ViewerScreen(
     if (latest == null) {
       EmptyState(
         title = "No shared readings yet",
-        body = "Not logged does not mean safe. Readings appear after the Owner syncs and this phone refreshes.",
+        body = "Not logged doesn't mean safe. Readings show up after the Owner syncs and this phone refreshes.",
         modifier = Modifier.padding(horizontal = 16.dp),
       )
     } else {
@@ -72,7 +72,7 @@ fun ViewerScreen(
     ViewerInsulinCard(state, Modifier.padding(horizontal = 16.dp))
     ViewerEventsCard(state, Modifier.padding(horizontal = 16.dp))
     Text(
-      text = "Fingerstick data cannot detect lows between checks or during sleep. Missing records mean not logged, not that nothing was taken.",
+      text = "A fingerstick check only shows that moment. It can't catch lows between checks or while you sleep. Not logged doesn't mean it didn't happen.",
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       modifier = Modifier.padding(horizontal = 16.dp),
@@ -102,7 +102,7 @@ fun ViewerEmergencyScreen(
     }
     SectionCard(title = "Latest shared reading") {
       if (latest == null) {
-        Text("No shared reading. Not logged does not mean safe.", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+        Text("No shared reading yet. Not logged doesn't mean safe.", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
       } else {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -143,14 +143,14 @@ fun ViewerEmergencyScreen(
           fontWeight = FontWeight.SemiBold,
         )
         Text(
-          text = "If glucose is below 70 mg/dL: take ${LowFlowRules.FAST_CARBS_GRAMS} g fast carbs, recheck in 15 minutes, and repeat while still low.",
+          text = "If glucose is below 70 mg/dL: have ${LowFlowRules.FAST_CARBS_GRAMS} g of fast carbs, check again in 15 minutes, and repeat if still low.",
           style = MaterialTheme.typography.bodyMedium,
         )
       }
     }
     ViewerStatusCard(state, now, onRefresh)
     Text(
-      text = "Fingerstick data cannot detect lows between checks or during sleep. Missing records mean not logged, not that nothing was taken.",
+      text = "A fingerstick check only shows that moment. It can't catch lows between checks or while you sleep. Not logged doesn't mean it didn't happen.",
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -173,7 +173,7 @@ private fun ViewerHeading() {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text("Viewer", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
       Text(
-        "Read-only shared data",
+        "Shared with you",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -191,9 +191,9 @@ private fun RevokedCard(modifier: Modifier = Modifier) {
     contentColor = MaterialTheme.colorScheme.onErrorContainer,
   ) {
     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Text("Viewer access revoked", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+      Text("Your access was removed", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
       Text(
-        "The Owner stopped sharing data with this account. Cached shared data was removed. Ask the Owner for a new invite code, then enter it in Cloud.",
+        "The Owner stopped sharing data with this account. Shared data saved on this phone has been cleared. Ask the Owner for a new invite code, then enter it in Cloud.",
         style = MaterialTheme.typography.bodyMedium,
       )
     }
@@ -208,7 +208,7 @@ private fun ViewerStatusCard(
   modifier: Modifier = Modifier,
 ) {
   val latest = rememberLatest(state.entries)
-  SectionCard(title = "Shared data age", modifier = modifier) {
+  SectionCard(title = "Last update", modifier = modifier) {
     Text(
       text = latest?.let { "Last reading ${formatAge(it.measuredAt, now)}" } ?: "No reading shared yet",
       style = MaterialTheme.typography.titleMedium,
@@ -221,7 +221,7 @@ private fun ViewerStatusCard(
     )
     state.cloud.error?.let { error ->
       Text(
-        text = "Could not refresh: $error. Showing cached data.",
+        text = "Couldn't refresh: $error. Showing the last saved data.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },

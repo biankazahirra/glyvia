@@ -30,7 +30,7 @@ class CloudRestClient(
       body,
     )
     if (result.status !in 200..299) {
-      throw CloudRestException(errorMessage(result.body, "Upload failed"), result.status)
+      throw CloudRestException(errorMessage(result.body, "Couldn't back up"), result.status)
     }
   }
 
@@ -41,10 +41,10 @@ class CloudRestClient(
       val url = "$base/rest/v1/${table.tableName}?select=*&order=id.asc&limit=$fetchPageSize&offset=$offset"
       val result = http.execute("GET", url, headers(accessToken), null)
       if (result.status !in 200..299) {
-        throw CloudRestException(errorMessage(result.body, "Restore failed"), result.status)
+        throw CloudRestException(errorMessage(result.body, "Couldn't restore"), result.status)
       }
       val page = runCatching { JSONArray(result.body) }.getOrElse {
-        throw CloudRestException("Unexpected cloud response", result.status)
+        throw CloudRestException("The cloud sent an unexpected response.", result.status)
       }
       val count = page.length()
       for (i in 0 until count) rows += page.getJSONObject(i)

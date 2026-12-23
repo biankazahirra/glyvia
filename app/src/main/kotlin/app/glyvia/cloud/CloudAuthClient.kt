@@ -18,7 +18,7 @@ class CloudAuthClient(
     requirePassword(password)
     val body = JSONObject().put("email", cleanEmail).put("password", password).toString()
     val result = http.execute("POST", "$base/auth/v1/signup", defaultHeaders(), body)
-    checkSuccess(result, "Sign up failed")
+    checkSuccess(result, "Couldn't create the account")
     val session = parseSession(parseObject(result.body), cleanEmail)
     if (session != null) {
       store.save(session)
@@ -32,7 +32,7 @@ class CloudAuthClient(
     requirePassword(password)
     val body = JSONObject().put("email", cleanEmail).put("password", password).toString()
     val result = http.execute("POST", "$base/auth/v1/token?grant_type=password", defaultHeaders(), body)
-    checkSuccess(result, "Sign in failed")
+    checkSuccess(result, "Couldn't sign in")
     val session = parseSession(parseObject(result.body), cleanEmail)
       ?: throw CloudAuthException("Sign in response did not include a session")
     store.save(session)
@@ -110,7 +110,7 @@ class CloudAuthClient(
   }
 
   private fun parseObject(body: String): JSONObject =
-    runCatching { JSONObject(body) }.getOrElse { throw CloudAuthException("Unexpected cloud response") }
+    runCatching { JSONObject(body) }.getOrElse { throw CloudAuthException("The cloud sent an unexpected response.") }
 
   private fun errorMessage(body: String, fallback: String): String {
     val json = runCatching { JSONObject(body) }.getOrNull() ?: return fallback
@@ -124,11 +124,11 @@ class CloudAuthClient(
 
   private fun requireEmail(email: String): String {
     val clean = email.trim()
-    if (clean.isBlank()) throw CloudAuthException("Email is required")
+    if (clean.isBlank()) throw CloudAuthException("Enter your email.")
     return clean
   }
 
   private fun requirePassword(password: String) {
-    if (password.isBlank()) throw CloudAuthException("Password is required")
+    if (password.isBlank()) throw CloudAuthException("Enter your password.")
   }
 }

@@ -63,9 +63,9 @@ fun ContextScreen(
       .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    Text("Carbs and context", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+    Text("Carbs & notes", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
     Text(
-      "Log carbs, ketones, a note or a lab HbA1c. Free notes are shared only when you mark them shared.",
+      "Log carbs, ketones, a note or a lab HbA1c. Notes are only shared with your Viewer if you turn sharing on.",
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -92,9 +92,9 @@ fun ContextScreen(
     }
 
     SectionCard(title = when (type) {
-      EventType.CARBS -> "Carbohydrate entry"
-      EventType.KETONE -> "Ketone entry"
-      EventType.NOTE -> "Free note"
+      EventType.CARBS -> "Carbs"
+      EventType.KETONE -> "Ketones"
+      EventType.NOTE -> "Note"
       EventType.HBA1C -> "Lab HbA1c"
     }) {
       when (type) {
@@ -102,12 +102,12 @@ fun ContextScreen(
           OutlinedTextField(
             value = valueText,
             onValueChange = { valueText = it.filter { c -> c.isDigit() || c == '.' } },
-            label = { Text("Carb grams") },
+            label = { Text("Carbs (g)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
           )
-          Text("Context tags", style = MaterialTheme.typography.titleMedium)
+          Text("Tags", style = MaterialTheme.typography.titleMedium)
           TagChips(selected = tags, onToggle = { tag ->
             tags = if (tag in tags) tags - tag else tags + tag
           })
@@ -116,7 +116,7 @@ fun ContextScreen(
           OutlinedTextField(
             value = valueText,
             onValueChange = { valueText = it.filter { c -> c.isDigit() || c == '.' } },
-            label = { Text("Ketone value") },
+            label = { Text("Ketone level") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
@@ -125,7 +125,7 @@ fun ContextScreen(
             FilterChip(selected = ketoneUnit == "BLOOD", onClick = { ketoneUnit = "BLOOD" }, label = { Text("Blood") }, modifier = Modifier.heightIn(min = 48.dp))
             FilterChip(selected = ketoneUnit == "URINE", onClick = { ketoneUnit = "URINE" }, label = { Text("Urine") }, modifier = Modifier.heightIn(min = 48.dp))
           }
-          Text("Context tags", style = MaterialTheme.typography.titleMedium)
+          Text("Tags", style = MaterialTheme.typography.titleMedium)
           TagChips(selected = tags, onToggle = { tag -> tags = if (tag in tags) tags - tag else tags + tag })
         }
         EventType.NOTE -> {
@@ -152,12 +152,12 @@ fun ContextScreen(
       if (type != EventType.NOTE && type != EventType.HBA1C) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Switch(checked = linkReading, onCheckedChange = { linkReading = it }, enabled = state.latestEntry != null)
-          Text(state.latestEntry?.let { "Link latest reading ${it.valueText()} mg/dL" } ?: "No reading to link", style = MaterialTheme.typography.bodyMedium)
+          Text(state.latestEntry?.let { "Link to latest reading (${it.valueText()} mg/dL)" } ?: "No reading to link", style = MaterialTheme.typography.bodyMedium)
         }
       }
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Switch(checked = shared, onCheckedChange = { shared = it })
-        Text("Share this entry with Viewer", style = MaterialTheme.typography.bodyMedium)
+        Text("Share with Viewer", style = MaterialTheme.typography.bodyMedium)
       }
       Text(
         text = "Time: now (${formatClock(now)})",
@@ -171,10 +171,10 @@ fun ContextScreen(
         onClick = {
           val parsed = valueText.toDoubleOrNull()
           val problem = when (type) {
-            EventType.CARBS -> if (parsed == null || parsed <= 0.0 || parsed > 500.0) "Enter carb grams from 1 to 500" else null
-            EventType.KETONE -> if (parsed == null || parsed <= 0.0) "Enter a ketone value greater than 0" else null
-            EventType.NOTE -> if (noteText.isBlank()) "Enter a note" else null
-            EventType.HBA1C -> if (parsed == null || parsed < 3.0 || parsed > 20.0) "Enter HbA1c from 3 to 20%" else null
+            EventType.CARBS -> if (parsed == null || parsed <= 0.0 || parsed > 500.0) "Enter carbs between 1 and 500 g" else null
+            EventType.KETONE -> if (parsed == null || parsed <= 0.0) "Enter a ketone level above 0" else null
+            EventType.NOTE -> if (noteText.isBlank()) "Write a note first" else null
+            EventType.HBA1C -> if (parsed == null || parsed < 3.0 || parsed > 20.0) "Enter HbA1c between 3 and 20%" else null
           }
           if (problem != null) {
             error = problem
@@ -247,15 +247,15 @@ fun ContextScreen(
   voiding?.let { event ->
     AlertDialog(
       onDismissRequest = { voiding = null },
-      title = { Text("Void this entry?") },
-      text = { Text("The entry is marked voided and kept in history and the audit log.") },
+      title = { Text("Cancel this entry?") },
+      text = { Text("It'll be marked as cancelled and stay in your history. Nothing is deleted.") },
       confirmButton = {
         TextButton(onClick = {
           onVoidEvent(event.id)
           voiding = null
-        }) { Text("Void entry") }
+        }) { Text("Cancel entry") }
       },
-      dismissButton = { TextButton(onClick = { voiding = null }) { Text("Cancel") } },
+      dismissButton = { TextButton(onClick = { voiding = null }) { Text("Keep entry") } },
     )
   }
 }
@@ -294,7 +294,7 @@ private fun EventRow(event: EventEntity, onEdit: () -> Unit, onVoid: () -> Unit)
     Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
       TextButton(onClick = onEdit, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit") }
-      TextButton(onClick = onVoid, modifier = Modifier.heightIn(min = 48.dp)) { Text("Void") }
+      TextButton(onClick = onVoid, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel entry") }
     }
     androidx.compose.material3.HorizontalDivider()
   }
@@ -325,11 +325,11 @@ private fun EventEditDialog(
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when (type) {
           EventType.CARBS -> {
-            OutlinedTextField(value = valueText, onValueChange = { valueText = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Carb grams") }, singleLine = true)
+            OutlinedTextField(value = valueText, onValueChange = { valueText = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Carbs (g)") }, singleLine = true)
             TagChips(selected = tags, onToggle = { tag -> tags = if (tag in tags) tags - tag else tags + tag })
           }
           EventType.KETONE -> {
-            OutlinedTextField(value = valueText, onValueChange = { valueText = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Ketone value") }, singleLine = true)
+            OutlinedTextField(value = valueText, onValueChange = { valueText = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Ketone level") }, singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               FilterChip(selected = unit == "BLOOD", onClick = { unit = "BLOOD" }, label = { Text("Blood") })
               FilterChip(selected = unit == "URINE", onClick = { unit = "URINE" }, label = { Text("Urine") })
@@ -347,7 +347,7 @@ private fun EventEditDialog(
           Switch(checked = shared, onCheckedChange = { shared = it })
           Text(" Share with Viewer")
         }
-        Text("Edit keeps an audit record.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Changes are saved in the history.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
     },
     confirmButton = {
@@ -370,9 +370,9 @@ private fun EventEditDialog(
             shared = shared,
           ),
         )
-      }) { Text("Save edit") }
+      }) { Text("Save changes") }
     },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Go back") } },
   )
 }
 

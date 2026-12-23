@@ -108,8 +108,8 @@ object AlertNotifier {
       context = context,
       id = ID_SYNC,
       channel = CHANNEL_SYNC,
-      title = "Cloud sync failed",
-      text = "Your changes stay on this phone. Open Glyvia and tap Sync now to retry.",
+      title = "Couldn't sync your data",
+      text = "Your changes are still on this phone. Open Glyvia and tap Sync now to try again.",
       highPriority = false,
       public = false,
     )
