@@ -28,6 +28,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal suspend fun disconnectedWithin(live: MeterLiveConnection, timeoutMs: Long): Boolean =
+  withTimeoutOrNull(timeoutMs) {
+    live.awaitDisconnected()
+    Unit
+  } != null
 
 class MeterBackgroundService : Service() {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -96,15 +103,18 @@ class MeterBackgroundService : Service() {
       try {
         live = client.openLive(device) { reading -> incoming.trySend(reading) }
         activeLive = live
-        try {
-          MeterSyncManager(applicationContext).sync()
-        } catch (e: CancellationException) {
-          throw e
-        } catch (_: Exception) {
-          // Keep listening; the connection may still deliver a measurement.
-        }
         backoff = INITIAL_BACKOFF_MS
-        live.awaitDisconnected()
+        while (currentCoroutineContext().isActive) {
+          try {
+            MeterSyncManager(applicationContext).sync()
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            // Force a reconnect when catch-up fails on a stale or silent link.
+            break
+          }
+          if (disconnectedWithin(live, POLL_INTERVAL_MS)) break
+        }
       } catch (e: CancellationException) {
         throw e
       } catch (_: SecurityException) {
@@ -160,6 +170,7 @@ class MeterBackgroundService : Service() {
     private const val NOTIFICATION_ID = 250
     private const val INITIAL_BACKOFF_MS = 15_000L
     private const val MAX_BACKOFF_MS = 60_000L
+    private const val POLL_INTERVAL_MS = 30_000L
 
     fun start(context: Context) {
       val app = context.applicationContext as? GlyviaApp ?: return
