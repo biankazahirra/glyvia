@@ -96,6 +96,18 @@ begin
   if v_user is null then
     raise exception 'Sign in required';
   end if;
+  if exists (
+    select 1 from public.shares
+    where viewer_id = v_user and status = 'active' and revoked_at is null
+  ) then
+    raise exception 'A Viewer cannot create invite codes';
+  end if;
+  if exists (
+    select 1 from public.shares
+    where owner_id = v_user and status = 'active' and revoked_at is null
+  ) then
+    raise exception 'Revoke the current Viewer before inviting another';
+  end if;
   update public.invite_codes
   set revoked_at = p_created_at
   where owner_id = v_user
@@ -131,6 +143,11 @@ begin
   if v_count = 0 then
     raise exception 'Share not found';
   end if;
+  update public.invite_codes
+  set revoked_at = p_now
+  where owner_id = auth.uid()
+    and used_at is null
+    and revoked_at is null;
 end;
 $$;
 

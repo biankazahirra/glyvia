@@ -94,13 +94,12 @@ class CloudSharingClient(
   }
 
   private suspend fun execute(method: String, url: String, accessToken: String, body: String?): String {
-    val headers = linkedMapOf(
+    val headers = mapOf(
       "apikey" to config.publishableKey,
       "Authorization" to "Bearer $accessToken",
       "Content-Type" to "application/json",
       "Accept" to "application/json",
     )
-    if (method != "GET") headers["Prefer"] = "return=minimal"
     val result = http.execute(method, url, headers, body)
     if (result.status !in 200..299) {
       throw CloudRestException(errorMessage(result.body), result.status)

@@ -35,14 +35,15 @@ begin
   raise exception 'not ok - expected error: %', descr;
 end $$;
 
-select '1..84';
+select '1..88';
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-000000000001', 'owner@test.local'),
   ('00000000-0000-0000-0000-000000000002', 'viewer@test.local'),
   ('00000000-0000-0000-0000-000000000003', 'revoked@test.local'),
   ('00000000-0000-0000-0000-000000000004', 'stranger@test.local'),
-  ('00000000-0000-0000-0000-000000000005', 'other@test.local');
+  ('00000000-0000-0000-0000-000000000005', 'other@test.local'),
+  ('00000000-0000-0000-0000-000000000006', 'owner6@test.local');
 
 insert into public.pens (id, owner_id, created_at, updated_at, name, kind, step, active)
 values
@@ -112,7 +113,8 @@ values (
 insert into public.invite_codes (id, owner_id, code, created_at)
 values
   ('90000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000005', 'OWNER5CODE', 1),
-  ('90000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000004', 'SELFCODE4', 1);
+  ('90000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000004', 'SELFCODE4', 1),
+  ('90000000-0000-0000-0000-00000000000c', '00000000-0000-0000-0000-000000000006', 'OWNER6OLD', 1);
 
 select pg_temp.ok(
   (select count(*) from pg_class c
@@ -183,14 +185,9 @@ select pg_temp.expect_error($$
   insert into public.invite_codes (id, owner_id, code, created_at)
   values ('90000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000005', 'OTHERCODE', 2)
 $$, 'owner cannot create invite code for another owner');
-select pg_temp.ok(
-  public.create_invite('90000000-0000-0000-0000-000000000008'::uuid, ' owner1new ', 4) = 'OWNER1NEW',
-  'owner creates invite through RPC'
-);
-select pg_temp.ok(
-  (select revoked_at from public.invite_codes where id = '90000000-0000-0000-0000-000000000003') = 4,
-  'new invite revokes previous pending code'
-);
+select pg_temp.expect_error($$
+  select public.create_invite('90000000-0000-0000-0000-000000000008'::uuid, 'OWNER1NEW', 4)
+$$, 'owner with active viewer cannot create invite through RPC');
 
 select pg_temp.ok(
   pg_temp.affected($$
@@ -264,6 +261,20 @@ select pg_temp.expect_error($$
   )
 $$, 'duplicate meter reading rejected by unique constraint');
 
+-- Owner without an active Viewer.
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000006","role":"authenticated"}';
+
+select pg_temp.ok(
+  public.create_invite('90000000-0000-0000-0000-00000000000d'::uuid, ' owner6new ', 4) = 'OWNER6NEW',
+  'owner creates invite through RPC'
+);
+select pg_temp.ok(
+  (select revoked_at from public.invite_codes where id = '90000000-0000-0000-0000-00000000000c') = 4,
+  'new invite revokes previous pending code'
+);
+
 -- Active viewer
 reset role;
 set local role authenticated;
@@ -286,6 +297,9 @@ select pg_temp.expect_error($$
   insert into public.invite_codes (id, owner_id, code, created_at)
   values ('90000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'VIEWERCODE', 2)
 $$, 'viewer cannot create invite code');
+select pg_temp.expect_error($$
+  select public.create_invite('90000000-0000-0000-0000-000000000009'::uuid, 'VIEWERCODE2', 2)
+$$, 'viewer cannot create invite through RPC');
 select pg_temp.ok(
   pg_temp.affected($$
     update public.shares set status = 'revoked', revoked_at = 2, updated_at = 2
@@ -440,6 +454,10 @@ reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000005","role":"authenticated"}';
 
+select pg_temp.expect_error($$
+  select public.create_invite('90000000-0000-0000-0000-00000000000a'::uuid, 'OWNER5DCODE', 3)
+$$, 'owner with active viewer cannot create invite through RPC');
+
 select pg_temp.ok(
   pg_temp.affected($$
     insert into public.invite_codes (id, owner_id, code, created_at)
@@ -486,6 +504,14 @@ select pg_temp.ok(
   'revoked viewer loses access to owner data'
 );
 select pg_temp.ok((select count(*) from public.shares) = 0, 'revoked viewer no longer sees share');
+
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000003","role":"authenticated"}';
+
+select pg_temp.expect_error($$
+  select public.redeem_invite('OWNER5BCODE')
+$$, 'invite code pending at revoke cannot be redeemed');
 
 -- Re-invite reactivates the same share row.
 reset role;
