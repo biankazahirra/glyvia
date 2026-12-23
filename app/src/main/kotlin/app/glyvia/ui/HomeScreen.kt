@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -70,30 +71,25 @@ fun HomeScreen(
       .padding(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    Column(
-      modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      Text(
-        text = "Glyvia",
-        style = MaterialTheme.typography.headlineMedium,
-        fontWeight = FontWeight.ExtraBold,
-      )
-      FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton(onClick = onReminders, modifier = Modifier.heightIn(min = 52.dp)) { Text("Reminders") }
-        TextButton(onClick = onConnectMeter, modifier = Modifier.heightIn(min = 52.dp)) { Text("Meter") }
-        TextButton(onClick = onCloud, modifier = Modifier.heightIn(min = 52.dp)) { Text("Cloud") }
-      }
-      if (!state.paired) {
-        Text(
-          text = "No meter paired yet. You can still add readings by hand. They'll be marked Manual.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-    }
-
     if (latest == null) {
+      Column(
+        modifier = Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text(
+          text = "Glyvia",
+          style = MaterialTheme.typography.headlineMedium,
+          fontWeight = FontWeight.ExtraBold,
+        )
+        HomeShortcuts(onReminders = onReminders, onConnectMeter = onConnectMeter, onCloud = onCloud)
+        if (!state.paired) {
+          Text(
+            text = "No meter paired yet. You can still add readings by hand. They'll be marked Manual.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
       EmptyState(
         title = "No readings yet",
         body = "Nothing logged on this phone yet. Connect your meter or add a reading by hand to get started.",
@@ -122,11 +118,14 @@ fun HomeScreen(
         targetHigh = target?.high ?: 180,
         target = target,
         nowMillis = now,
+        bleedStatusBar = true,
       )
       Column(
         modifier = Modifier.padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
+        HomeShortcuts(onReminders = onReminders, onConnectMeter = onConnectMeter, onCloud = onCloud)
+
         if (latest.isLow) {
           Surface(
             shape = RoundedCornerShape(20.dp),
@@ -149,6 +148,8 @@ fun HomeScreen(
           }
         }
 
+        GlyviaButton("Log insulin", onLogInsulin, Modifier.fillMaxWidth())
+
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -158,6 +159,7 @@ fun HomeScreen(
             dose = state.lastBasalDose,
             penName = state.lastBasalDose?.let { state.penName(it.penId) } ?: state.activeBasalPen?.name,
             kind = PenKind.BASAL,
+            nowMillis = now,
             modifier = Modifier.weight(1f),
           )
           DoseSummaryCard(
@@ -165,15 +167,14 @@ fun HomeScreen(
             dose = state.lastBolusDose,
             penName = state.lastBolusDose?.let { state.penName(it.penId) },
             kind = PenKind.BOLUS,
+            nowMillis = now,
             modifier = Modifier.weight(1f),
           )
         }
 
-        SectionCard(title = "Next actions") {
-          GlyviaButton("Log insulin", onLogInsulin, Modifier.fillMaxWidth())
+        SectionCard(title = "Quick add") {
           OutlinedActionButton("Add a manual reading", onClick = { showManualDialog = true })
           OutlinedActionButton("Log carbs, ketones or a note", onClick = onAddContext)
-          OutlinedActionButton("Connect or sync meter", onClick = onConnectMeter)
         }
 
         if (state.lowFlow == null && !latest.isLow && latest.isControl) {
@@ -201,12 +202,26 @@ fun HomeScreen(
 }
 
 @Composable
+private fun HomeShortcuts(
+  onReminders: () -> Unit,
+  onConnectMeter: () -> Unit,
+  onCloud: () -> Unit,
+) {
+  FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    TextButton(onClick = onReminders, modifier = Modifier.heightIn(min = 52.dp)) { Text("Reminders") }
+    TextButton(onClick = onConnectMeter, modifier = Modifier.heightIn(min = 52.dp)) { Text("Meter") }
+    TextButton(onClick = onCloud, modifier = Modifier.heightIn(min = 52.dp)) { Text("Cloud") }
+  }
+}
+
+@Composable
 fun GlucoseHeader(
   entry: GlucoseEntry,
   targetLow: Int,
   targetHigh: Int,
   target: app.glyvia.domain.TargetSlot?,
   nowMillis: Long,
+  bleedStatusBar: Boolean = false,
 ) {
   val tokens = LocalGlyviaTokens.current
   val status = entry.statusLabel(target)
@@ -225,7 +240,9 @@ fun GlucoseHeader(
     shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
   ) {
     Column(
-      modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+      modifier = Modifier
+        .then(if (bleedStatusBar) Modifier.statusBarsPadding() else Modifier)
+        .padding(horizontal = 20.dp, vertical = 18.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Row(
@@ -280,6 +297,7 @@ private fun DoseSummaryCard(
   dose: DoseRecord?,
   penName: String?,
   kind: PenKind,
+  nowMillis: Long,
   modifier: Modifier = Modifier,
 ) {
   Surface(
@@ -304,7 +322,7 @@ private fun DoseSummaryCard(
           fontWeight = FontWeight.SemiBold,
         )
         Text(
-          text = "${formatClock(dose.takenAt)} \u2022 ${formatAge(dose.takenAt)}",
+          text = "${formatClock(dose.takenAt)} \u2022 ${formatAge(dose.takenAt, nowMillis)}",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

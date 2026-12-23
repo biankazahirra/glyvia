@@ -23,6 +23,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +31,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -52,6 +55,7 @@ fun InsulinScreen(
   onUpdatePreset: (id: String, name: String, step: Double) -> Unit,
 ) {
   val tokens = LocalGlyviaTokens.current
+  val haptic = LocalHapticFeedback.current
   val now = rememberNow()
   val activePens = state.activePens
   var selectedPenId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -63,6 +67,13 @@ fun InsulinScreen(
   var editingDose by remember { mutableStateOf<DoseRecord?>(null) }
   var voidingDose by remember { mutableStateOf<DoseRecord?>(null) }
   var editingPen by remember { mutableStateOf<PenEntity?>(null) }
+
+  LaunchedEffect(lastSaved) {
+    if (lastSaved != null) {
+      kotlinx.coroutines.delay(3000)
+      lastSaved = null
+    }
+  }
 
   val selectedPen = activePens.firstOrNull { it.id == selectedPenId }
   val selectedKind = selectedPen?.toKind()
@@ -203,6 +214,7 @@ fun InsulinScreen(
                   units = 0.0
                   linkReading = false
                   lastSaved = "Saved ${formatUnits(savedUnits)} U $savedPenName"
+                  haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                 },
               )
             }
@@ -245,6 +257,7 @@ fun InsulinScreen(
                   units = 0.0
                   linkReading = false
                   lastSaved = "Saved ${formatUnits(savedUnits)} U ${pen.name}"
+                  haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                 },
               )
             }) { Text("Save anyway") }

@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -37,13 +38,15 @@ import app.glyvia.domain.GlucoseEntry
 import app.glyvia.domain.PenKind
 import app.glyvia.domain.TargetSlot
 import app.glyvia.domain.formatTimeRange
+import app.glyvia.ui.theme.GlyviaInk
 import app.glyvia.ui.theme.LocalGlyviaTokens
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
-private val dateTimeFormat = DateTimeFormatter.ofPattern("MMM d, HH:mm")
+private val timeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+private val dateTimeFormat = DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.ENGLISH)
 
 fun formatClock(epochMillis: Long): String =
   Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalTime().format(timeFormat)
@@ -110,16 +113,18 @@ fun GlyviaButton(
 
 @Composable
 fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier) {
+  val contentColor = if (color.luminance() > 0.45f) Color(0xFF101522) else Color.White
   Surface(
     modifier = modifier,
     shape = RoundedCornerShape(50),
-    color = color.copy(alpha = 0.16f),
+    color = color,
+    contentColor = contentColor,
   ) {
     Text(
       text = text,
       modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
       style = MaterialTheme.typography.labelMedium,
-      color = color,
+      color = contentColor,
       fontWeight = FontWeight.Bold,
     )
   }
@@ -187,7 +192,7 @@ fun RangeBar(
         cornerRadius = radius,
       )
       val markerX = (size.width * marker).coerceIn(8.dp.toPx(), size.width - 8.dp.toPx())
-      drawCircle(color = Color(0xFF14213D), radius = size.height * 0.38f, center = Offset(markerX, size.height / 2f))
+      drawCircle(color = GlyviaInk, radius = size.height * 0.38f, center = Offset(markerX, size.height / 2f))
       drawCircle(color = Color.White, radius = size.height * 0.20f, center = Offset(markerX, size.height / 2f))
     }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

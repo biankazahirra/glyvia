@@ -20,6 +20,8 @@ import app.glyvia.R
 val HeaderInRange = Color(0xFF0B6B6A)
 val HeaderLow = Color(0xFFB4232F)
 val HeaderHigh = Color(0xFFA35200)
+val GlyviaInk = Color(0xFF14213D)
+val GlyviaEmergency = Color(0xFF7A1019)
 
 val Jakarta = FontFamily(
   Font(R.font.plus_jakarta_sans, weight = FontWeight.Normal),
@@ -38,7 +40,6 @@ data class GlyviaTokens(
   val high: Color,
   val bolus: Color,
   val basal: Color,
-  val onHeader: Color,
 )
 
 private val LightTokens = GlyviaTokens(
@@ -49,7 +50,6 @@ private val LightTokens = GlyviaTokens(
   high = Color(0xFFA35200),
   bolus = Color(0xFFC25400),
   basal = Color(0xFF2456C4),
-  onHeader = Color.White,
 )
 
 private val DarkTokens = GlyviaTokens(
@@ -58,9 +58,8 @@ private val DarkTokens = GlyviaTokens(
   inRange = Color(0xFF6FD3D0),
   low = Color(0xFFFFB4AB),
   high = Color(0xFFFFB77C),
-  bolus = Color(0xFFFFB77C),
+  bolus = Color(0xFFFF9E62),
   basal = Color(0xFFAFC6FF),
-  onHeader = Color(0xFF101522),
 )
 
 val LocalGlyviaTokens = staticCompositionLocalOf { LightTokens }

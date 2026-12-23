@@ -18,6 +18,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -44,6 +47,7 @@ fun ContextScreen(
   onVoidEvent: (String) -> Unit,
 ) {
   val now = rememberNow()
+  val haptic = LocalHapticFeedback.current
   var type by rememberSaveable { mutableStateOf(EventType.CARBS) }
   var valueText by rememberSaveable { mutableStateOf("") }
   var noteText by rememberSaveable { mutableStateOf("") }
@@ -55,6 +59,13 @@ fun ContextScreen(
   var savedMessage by rememberSaveable { mutableStateOf<String?>(null) }
   var editing by remember { mutableStateOf<EventEntity?>(null) }
   var voiding by remember { mutableStateOf<EventEntity?>(null) }
+
+  LaunchedEffect(savedMessage) {
+    if (savedMessage != null) {
+      kotlinx.coroutines.delay(3000)
+      savedMessage = null
+    }
+  }
 
   Column(
     modifier = Modifier
@@ -196,6 +207,7 @@ fun ContextScreen(
               shared,
             )
             savedMessage = "Saved ${type.name.lowercase()}"
+            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
             valueText = ""
             noteText = ""
             tags = emptySet()

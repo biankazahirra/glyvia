@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
@@ -45,6 +46,7 @@ import app.glyvia.export.ReportExport
 import app.glyvia.domain.TargetSlot
 import app.glyvia.domain.eventType
 import app.glyvia.domain.formatTimeRange
+import app.glyvia.domain.targetAt
 import app.glyvia.domain.toKind
 import app.glyvia.ui.theme.LocalGlyviaTokens
 import java.time.DayOfWeek
@@ -168,7 +170,7 @@ fun HistoryScreen(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       } else {
-        GlucoseLineChart(chartEntries, tokens.inRange)
+        GlucoseLineChart(chartEntries, period, state.targets)
       }
       val basalSince = activeBasal?.activatedAt
       if (activeBasal != null) {
@@ -387,42 +389,96 @@ internal fun normalizeChartPoints(points: List<Pair<Long, Int>>): List<Pair<Floa
 }
 
 @Composable
-private fun GlucoseLineChart(entries: List<GlucoseEntry>, lineColor: Color) {
+private fun GlucoseLineChart(
+  entries: List<GlucoseEntry>,
+  period: HistoryPeriod,
+  targets: List<TargetSlot>,
+) {
+  val tokens = LocalGlyviaTokens.current
   val points = remember(entries) {
-    normalizeChartPoints(entries.mapNotNull { entry -> entry.mgDl?.let { entry.measuredAt to it } })
+    entries.mapNotNull { entry -> entry.mgDl?.let { Triple(entry, entry.measuredAt, it) } }
+      .sortedBy { it.second }
   }
+  if (points.isEmpty()) return
+  val minTime = points.first().second
+  val maxTime = points.last().second.let { if (it == minTime) it + 1 else it }
+  val dataMin = points.minOf { it.third }
+  val dataMax = points.maxOf { it.third }
+  val minTarget = targets.minOfOrNull { it.low } ?: 80
+  val maxTarget = targets.maxOfOrNull { it.high } ?: 180
+  val minY = (minOf(dataMin, minTarget) - 15).coerceAtLeast(0)
+  val maxY = maxOf(dataMax, maxTarget) + 15
+  val spanY = (maxY - minY).coerceAtLeast(1)
   val axisColor = MaterialTheme.colorScheme.outlineVariant
-  val minY = points.minOfOrNull { it.second } ?: 0f
-  val maxY = points.maxOfOrNull { it.second } ?: 1f
-  val spanY = (maxY - minY).coerceAtLeast(1f)
   val captionColor = MaterialTheme.colorScheme.onSurfaceVariant
+  val bandColor = tokens.inRange.copy(alpha = 0.16f)
+  val lineColor = tokens.inRange
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Canvas(
       modifier = Modifier
         .fillMaxWidth()
         .height(220.dp)
-        .semantics { contentDescription = "Glucose chart with ${points.size} readings" },
+        .semantics {
+          contentDescription = "Glucose chart with ${points.size} readings, target $minTarget to $maxTarget mg/dL"
+        },
     ) {
       val left = 8.dp.toPx()
       val right = size.width - 8.dp.toPx()
-      val top = 12.dp.toPx()
-      val bottom = size.height - 12.dp.toPx()
+      val top = 10.dp.toPx()
+      val bottom = size.height - 10.dp.toPx()
       val width = (right - left).coerceAtLeast(1f)
       val height = (bottom - top).coerceAtLeast(1f)
-      fun position(point: Pair<Float, Float>) = Offset(
-        x = left + point.first.coerceIn(0f, 1f) * width,
-        y = bottom - ((point.second - minY) / spanY).coerceIn(0f, 1f) * height,
-      )
+      fun yFor(value: Int): Float =
+        bottom - ((value - minY).toFloat() / spanY).coerceIn(0f, 1f) * height
+      fun xFor(time: Long): Float =
+        left + ((time - minTime).toFloat() / (maxTime - minTime)).coerceIn(0f, 1f) * width
+
+      // Target band follows the time-of-day targets for each moment.
+      var x = left
+      while (x < right) {
+        val time = minTime + ((x - left) / width * (maxTime - minTime)).toLong()
+        val target = targets.targetAt(time)
+        val low = target?.low ?: 80
+        val high = target?.high ?: 180
+        val yHigh = yFor(high)
+        val yLow = yFor(low)
+        drawRect(
+          color = bandColor,
+          topLeft = Offset(x, yHigh),
+          size = Size(2.5f, (yLow - yHigh).coerceAtLeast(1f)),
+        )
+        x += 2.5f
+      }
 
       drawLine(axisColor, Offset(left, bottom), Offset(right, bottom), strokeWidth = 1.dp.toPx())
-      val drawPoints = points.map(::position)
+      val drawPoints = points.map { (_, time, value) -> Offset(xFor(time), yFor(value)) }
       drawPoints.zipWithNext { start, end ->
         drawLine(lineColor, start, end, strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
       }
-      drawPoints.forEach { drawCircle(lineColor, radius = 4.dp.toPx(), center = it) }
+      points.forEachIndexed { index, (entry, time, value) ->
+        val target = targets.targetAt(time)
+        val pointColor = when (entry.statusLabel(target)) {
+          "Low" -> tokens.low
+          "In range" -> tokens.inRange
+          else -> tokens.high
+        }
+        drawCircle(pointColor, radius = 4.5.dp.toPx(), center = drawPoints[index])
+      }
+    }
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+      Text(
+        text = if (period == HistoryPeriod.DAY) formatClock(minTime) else formatDateTime(minTime),
+        style = MaterialTheme.typography.bodySmall,
+        color = captionColor,
+      )
+      Text(
+        text = if (period == HistoryPeriod.DAY) formatClock(maxTime) else formatDateTime(maxTime),
+        style = MaterialTheme.typography.bodySmall,
+        color = captionColor,
+      )
     }
     Text(
-      text = "${minY.toInt()}\u2013${maxY.toInt()} mg/dL",
+      text = "Targets: $minTarget\u2013$maxTarget mg/dL \u2022 range shown: $minY\u2013$maxY mg/dL",
       style = MaterialTheme.typography.bodySmall,
       color = captionColor,
     )

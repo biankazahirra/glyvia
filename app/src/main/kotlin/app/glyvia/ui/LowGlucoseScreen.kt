@@ -2,7 +2,6 @@ package app.glyvia.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.glyvia.domain.LowFlowRules
+import app.glyvia.ui.theme.GlyviaEmergency
+import app.glyvia.ui.theme.GlyviaInk
 import app.glyvia.ui.theme.HeaderLow
 import app.glyvia.ui.theme.LocalGlyviaTokens
 import androidx.compose.runtime.LaunchedEffect
@@ -141,7 +142,7 @@ fun LowGlucoseScreen(
       GlyviaButton(
         text = "Check glucose again now",
         onClick = { showRecheckDialog = true },
-        containerColor = Color(0xFF14213D),
+        containerColor = GlyviaInk,
         contentColor = Color.White,
         modifier = Modifier.fillMaxWidth(),
       )
@@ -154,11 +155,12 @@ fun LowGlucoseScreen(
 
       OutlinedButton(
         onClick = {
-          val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).apply {
-            putExtra("sms_body", "Low glucose. Please check on me.")
+          val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "Low glucose. Please check on me.")
           }
           try {
-            context.startActivity(intent)
+            context.startActivity(Intent.createChooser(intent, "Message someone"))
           } catch (_: ActivityNotFoundException) {
             Toast.makeText(context, "No messaging app found on this phone.", Toast.LENGTH_SHORT).show()
           }
@@ -166,11 +168,11 @@ fun LowGlucoseScreen(
         shape = RoundedCornerShape(50),
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-      ) { Text("Contact Viewer", fontWeight = FontWeight.Bold) }
+      ) { Text("Message someone", fontWeight = FontWeight.Bold) }
 
       Surface(
         shape = RoundedCornerShape(20.dp),
-        color = Color(0xFF7A1019),
+        color = GlyviaEmergency,
         contentColor = Color.White,
         modifier = Modifier.fillMaxWidth(),
       ) {

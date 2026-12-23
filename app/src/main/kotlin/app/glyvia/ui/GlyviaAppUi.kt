@@ -3,9 +3,12 @@ package app.glyvia.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -19,17 +22,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.glyvia.R
 import app.glyvia.domain.EventType
 
-private enum class MainTab(val label: String) {
-  HOME("Home"),
-  INSULIN("Insulin"),
-  CONTEXT("Carbs & notes"),
-  HISTORY("History"),
-  VIEWER("Viewer"),
-  EMERGENCY("Emergency"),
-  CLOUD("Cloud"),
+private enum class MainTab(val label: String, val icon: Int) {
+  HOME("Home", R.drawable.ic_nav_home),
+  INSULIN("Insulin", R.drawable.ic_nav_insulin),
+  CONTEXT("Notes", R.drawable.ic_nav_notes),
+  HISTORY("History", R.drawable.ic_nav_history),
+  VIEWER("Viewer", R.drawable.ic_nav_viewer),
+  EMERGENCY("Emergency", R.drawable.ic_nav_emergency),
+  CLOUD("Cloud", R.drawable.ic_nav_cloud),
 }
 private enum class SubScreen { CONNECT, REMINDERS, CLOUD }
 
@@ -130,23 +137,34 @@ fun GlyviaAppUi(
               subScreen = null
             },
             icon = {
-              Text(
-                text = option.label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+              Icon(
+                painter = painterResource(option.icon),
+                contentDescription = null,
               )
             },
-            label = null,
-            alwaysShowLabel = false,
+            label = {
+              Text(
+                text = option.label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            },
           )
         }
       }
     },
   ) { innerPadding ->
+    val direction = LocalLayoutDirection.current
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .padding(innerPadding)
+        .padding(
+          start = innerPadding.calculateStartPadding(direction),
+          top = if (tab == MainTab.HOME) 0.dp else innerPadding.calculateTopPadding(),
+          end = innerPadding.calculateEndPadding(direction),
+          bottom = innerPadding.calculateBottomPadding(),
+        )
         .background(MaterialTheme.colorScheme.background),
     ) {
       when (tab) {
