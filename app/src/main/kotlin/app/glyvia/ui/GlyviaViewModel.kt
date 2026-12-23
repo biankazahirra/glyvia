@@ -84,6 +84,7 @@ data class GlyviaUiState(
   val reminders: ReminderSettings = ReminderSettings(),
   val cloud: CloudUiState = CloudUiState(),
   val ready: Boolean = false,
+  val showOnboarding: Boolean = false,
 ) {
   val latestEntry: GlucoseEntry?
     get() = entries.firstOrNull { !it.isControl }
@@ -103,6 +104,13 @@ data class GlyviaUiState(
   fun penName(penId: String): String = pens.firstOrNull { it.id == penId }?.name ?: "Pen"
 }
 
+internal fun shouldShowOnboarding(
+  seen: Boolean,
+  paired: Boolean,
+  viewer: Boolean,
+  hasEntries: Boolean,
+): Boolean = !seen && !paired && !viewer && !hasEntries
+
 class GlyviaViewModel(application: Application) : AndroidViewModel(application) {
   private val app = application as GlyviaApp
   private val repository: GlyviaRepository = app.container.repository
@@ -117,6 +125,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
   private val viewerPushRegistrar = app.container.viewerPushRegistrar
   private val association = MeterAssociation(application)
   private val scanner = GattServiceScanner(application)
+  private val onboardingPrefs = application.getSharedPreferences("glyvia.onboarding", android.content.Context.MODE_PRIVATE)
   private var dismissedLowIds = mutableSetOf<String>()
   private var bondJob: Job? = null
 
@@ -136,7 +145,13 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
     if (sharingStore.viewerOwnerId() == null) {
       viewModelScope.launch {
         repository.ensureSeeded()
-        uiState = uiState.copy(ready = true)
+        val showOnboarding = shouldShowOnboarding(
+          seen = onboardingPrefs.getBoolean("seen", false),
+          paired = association.associatedMac() != null,
+          viewer = sharingStore.viewerOwnerId() != null,
+          hasEntries = repository.getEntries().isNotEmpty(),
+        )
+        uiState = uiState.copy(ready = true, showOnboarding = showOnboarding)
       }
     } else {
       uiState = uiState.copy(ready = true)
@@ -175,6 +190,11 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
       }
     }
     refreshCloudState()
+  }
+
+  fun completeOnboarding() {
+    onboardingPrefs.edit().putBoolean("seen", true).apply()
+    uiState = uiState.copy(showOnboarding = false)
   }
 
   fun refreshCloudState() {

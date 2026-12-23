@@ -120,6 +120,27 @@ fun GlyviaAppUi(
     return
   }
 
+  if (state.showOnboarding) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+      Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+        OnboardingScreen(
+          onSkip = { viewModel.completeOnboarding() },
+          onSignIn = {
+            viewModel.completeOnboarding()
+            returnToSettings = false
+            subScreen = SubScreen.CLOUD
+          },
+          onConnectMeter = {
+            viewModel.completeOnboarding()
+            returnToSettings = false
+            subScreen = SubScreen.CONNECT
+          },
+        )
+      }
+    }
+    return
+  }
+
   BackHandler(enabled = subScreen != null) {
     if (returnToSettings) {
       returnToSettings = false
