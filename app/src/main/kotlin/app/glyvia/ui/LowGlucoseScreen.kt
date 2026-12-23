@@ -28,6 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -112,7 +115,14 @@ fun LowGlucoseScreen(
           modifier = Modifier.padding(16.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Text(countdown, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+          Text(
+            countdown,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.semantics {
+              if (remainingMillis == 0L) liveRegion = LiveRegionMode.Polite
+            },
+          )
           Text(
             "We'll remind you when 15 minutes are up.",
             style = MaterialTheme.typography.bodyMedium,
@@ -126,6 +136,7 @@ fun LowGlucoseScreen(
           style = MaterialTheme.typography.bodyLarge,
           fontWeight = FontWeight.Bold,
           color = Color.White,
+          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
       }
 

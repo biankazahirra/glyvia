@@ -178,7 +178,12 @@ fun RangeBar(
   val marker = ((value.coerceIn(minScale, maxScale) - minScale).toFloat() / span).coerceIn(0f, 1f)
   val lowFraction = ((lowTarget - minScale).toFloat() / span).coerceIn(0f, 1f)
   val highFraction = ((highTarget - minScale).toFloat() / span).coerceIn(0f, 1f)
-  val description = "Reading ${if (status == ReadingStatus.OK) "$value mg/dL" else status.name}, target $lowTarget to $highTarget mg/dL"
+  val statusText = when (status) {
+    ReadingStatus.OK -> "in range"
+    ReadingStatus.LOW -> "low"
+    ReadingStatus.HIGH -> "high"
+  }
+  val description = "Reading $value mg/dL, $statusText, target $lowTarget to $highTarget mg/dL"
 
   Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Canvas(

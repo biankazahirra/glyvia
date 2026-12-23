@@ -116,6 +116,7 @@ fun ViewerEmergencyScreen(
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.ExtraBold,
             color = latest.color(state.targets.targetAt(latest.measuredAt)),
+            modifier = Modifier.weight(1f),
           )
           Text(
             text = if (latest.isManual) "Manual" else "Meter",
@@ -173,7 +174,7 @@ private fun ViewerHeading() {
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
       Text("Viewer", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
       Text(
         "Shared with you",
@@ -307,13 +308,14 @@ private fun DoseRow(dose: DoseRecord, penName: String, now: Long) {
   Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
         text = "${formatUnits(dose.units)} U \u2022 $penName",
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
+        modifier = Modifier.weight(1f),
       )
       PenKindLabel(dose.penKind)
     }

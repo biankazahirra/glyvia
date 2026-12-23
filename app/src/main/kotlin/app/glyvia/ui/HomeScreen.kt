@@ -2,8 +2,6 @@ package app.glyvia.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,10 +33,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.glyvia.R
 import app.glyvia.domain.DoseRecord
@@ -53,7 +54,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
   state: GlyviaUiState,
@@ -157,26 +157,48 @@ fun HomeScreen(
 
         GlyviaButton("Log insulin", onLogInsulin, Modifier.fillMaxWidth())
 
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          DoseSummaryCard(
-            title = "Last basal",
-            dose = state.lastBasalDose,
-            penName = state.lastBasalDose?.let { state.penName(it.penId) } ?: state.activeBasalPen?.name,
-            kind = PenKind.BASAL,
-            nowMillis = now,
-            modifier = Modifier.weight(1f),
-          )
-          DoseSummaryCard(
-            title = "Last bolus",
-            dose = state.lastBolusDose,
-            penName = state.lastBolusDose?.let { state.penName(it.penId) },
-            kind = PenKind.BOLUS,
-            nowMillis = now,
-            modifier = Modifier.weight(1f),
-          )
+        val stackCards = LocalDensity.current.fontScale >= 1.5f
+        if (stackCards) {
+          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            DoseSummaryCard(
+              title = "Last basal",
+              dose = state.lastBasalDose,
+              penName = state.lastBasalDose?.let { state.penName(it.penId) } ?: state.activeBasalPen?.name,
+              kind = PenKind.BASAL,
+              nowMillis = now,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            DoseSummaryCard(
+              title = "Last bolus",
+              dose = state.lastBolusDose,
+              penName = state.lastBolusDose?.let { state.penName(it.penId) },
+              kind = PenKind.BOLUS,
+              nowMillis = now,
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
+        } else {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            DoseSummaryCard(
+              title = "Last basal",
+              dose = state.lastBasalDose,
+              penName = state.lastBasalDose?.let { state.penName(it.penId) } ?: state.activeBasalPen?.name,
+              kind = PenKind.BASAL,
+              nowMillis = now,
+              modifier = Modifier.weight(1f),
+            )
+            DoseSummaryCard(
+              title = "Last bolus",
+              dose = state.lastBolusDose,
+              penName = state.lastBolusDose?.let { state.penName(it.penId) },
+              kind = PenKind.BOLUS,
+              nowMillis = now,
+              modifier = Modifier.weight(1f),
+            )
+          }
         }
 
         SectionCard(title = "Quick add") {
@@ -214,13 +236,10 @@ private fun HomeShortcuts(
   onConnectMeter: () -> Unit,
   onCloud: () -> Unit,
 ) {
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    ShortcutChip("Reminders", R.drawable.ic_shortcut_bell, onReminders, Modifier.weight(1f))
-    ShortcutChip("Meter", R.drawable.ic_shortcut_bluetooth, onConnectMeter, Modifier.weight(1f))
-    ShortcutChip("Cloud", R.drawable.ic_nav_cloud, onCloud, Modifier.weight(1f))
+  ChipFlow {
+    ShortcutChip("Reminders", R.drawable.ic_shortcut_bell, onReminders)
+    ShortcutChip("Meter", R.drawable.ic_shortcut_bluetooth, onConnectMeter)
+    ShortcutChip("Cloud", R.drawable.ic_nav_cloud, onCloud)
   }
 }
 
@@ -251,7 +270,6 @@ private fun ShortcutChip(label: String, icon: Int, onClick: () -> Unit, modifier
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
       )
     }
   }
@@ -307,20 +325,36 @@ fun GlucoseHeader(
           )
         }
       }
-      Row(verticalAlignment = Alignment.Bottom) {
-        Text(
-          text = value,
-          style = MaterialTheme.typography.displayLarge,
-          fontWeight = FontWeight.ExtraBold,
-          modifier = Modifier.alignByBaseline(),
-        )
-        Text(
-          text = "mg/dL",
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = foreground.copy(alpha = 0.9f),
-          modifier = Modifier.alignByBaseline().padding(start = 8.dp, bottom = 8.dp),
-        )
+      if (LocalDensity.current.fontScale >= 1.5f) {
+        Column {
+          Text(
+            text = value,
+            style = MaterialTheme.typography.displayLarge,
+            fontWeight = FontWeight.ExtraBold,
+          )
+          Text(
+            text = "mg/dL",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = foreground.copy(alpha = 0.9f),
+          )
+        }
+      } else {
+        Row(verticalAlignment = Alignment.Bottom) {
+          Text(
+            text = value,
+            style = MaterialTheme.typography.displayLarge,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.alignByBaseline(),
+          )
+          Text(
+            text = "mg/dL",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = foreground.copy(alpha = 0.9f),
+            modifier = Modifier.alignByBaseline().padding(start = 8.dp, bottom = 8.dp),
+          )
+        }
       }
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -423,7 +457,10 @@ fun ManualReadingDialog(
     onDismissRequest = onDismiss,
     title = { Text("Manual reading") },
     text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         Text(
           "Use this if your meter isn't handy. These readings show a Manual label.",
           style = MaterialTheme.typography.bodySmall,
@@ -440,7 +477,14 @@ fun ManualReadingDialog(
           singleLine = true,
           isError = error != null,
         )
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        error?.let {
+          Text(
+            it,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          )
+        }
       }
     },
     confirmButton = {

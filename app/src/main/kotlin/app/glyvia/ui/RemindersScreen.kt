@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -81,18 +83,24 @@ fun RemindersScreen(
 
     SectionCard(title = "Glucose check reminder") {
       Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+          .fillMaxWidth()
+          .toggleable(
+            value = settings.glucoseEnabled,
+            role = Role.Switch,
+            onValueChange = { onUpdateGlucose(it, settings.glucoseIntervalHours) },
+          ),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text("Remind me to check glucose", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Switch(
           checked = settings.glucoseEnabled,
-          onCheckedChange = { onUpdateGlucose(it, settings.glucoseIntervalHours) },
+          onCheckedChange = null,
         )
       }
       Text("Every", style = MaterialTheme.typography.titleMedium)
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      ChipFlow {
         ReminderRules.INTERVAL_OPTIONS.forEach { hours ->
           FilterChip(
             selected = settings.glucoseIntervalHours == hours,
@@ -111,34 +119,46 @@ fun RemindersScreen(
 
     SectionCard(title = "Basal dose reminder") {
       Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+          .fillMaxWidth()
+          .toggleable(
+            value = settings.basalEnabled,
+            role = Role.Switch,
+            onValueChange = { onUpdateBasal(it, settings.basalMinuteOfDay) },
+          ),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text("Remind me for basal dose", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Switch(
           checked = settings.basalEnabled,
-          onCheckedChange = { onUpdateBasal(it, settings.basalMinuteOfDay) },
+          onCheckedChange = null,
         )
       }
-      Row(
+      Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        OutlinedButton(
-          onClick = { onUpdateBasal(settings.basalEnabled, (settings.basalMinuteOfDay - 30 + 1440) % 1440) },
-          modifier = Modifier.heightIn(min = 52.dp),
-        ) { Text("\u2212 30 min") }
         Text(
           text = settings.basalTimeLabel,
           style = MaterialTheme.typography.headlineMedium,
           fontWeight = FontWeight.ExtraBold,
         )
-        OutlinedButton(
-          onClick = { onUpdateBasal(settings.basalEnabled, (settings.basalMinuteOfDay + 30) % 1440) },
-          modifier = Modifier.heightIn(min = 52.dp),
-        ) { Text("+ 30 min") }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          OutlinedButton(
+            onClick = { onUpdateBasal(settings.basalEnabled, (settings.basalMinuteOfDay - 30 + 1440) % 1440) },
+            modifier = Modifier.heightIn(min = 52.dp),
+          ) { Text("\u2212 30 min") }
+          OutlinedButton(
+            onClick = { onUpdateBasal(settings.basalEnabled, (settings.basalMinuteOfDay + 30) % 1440) },
+            modifier = Modifier.heightIn(min = 52.dp),
+          ) { Text("+ 30 min") }
+        }
       }
       Text(
         text = "This reminder turns off for today once a basal dose is logged. If nothing is logged, it'll ping you at this time.",

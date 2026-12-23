@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,7 +35,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -125,6 +130,7 @@ fun HistoryScreen(
   }
   val activeBasal = state.activeBasalPen
   val targetNote = "Starting targets: 80–130 before meals and under 180 after meals. Check these with your clinician."
+  val largeFont = LocalDensity.current.fontScale >= 1.5f
 
   Column(
     modifier = Modifier
@@ -134,7 +140,7 @@ fun HistoryScreen(
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
     Text("History", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    ChipFlow {
       HistoryPeriod.entries.forEach { option ->
         FilterChip(
           selected = period == option,
@@ -146,14 +152,24 @@ fun HistoryScreen(
     }
 
     SectionCard(title = "${period.label} summary") {
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        StatBlock("Average", stats.average?.let { "${it.toInt()} mg/dL" } ?: "--", Modifier.weight(1f))
-        StatBlock("Checks", stats.checkCount.toString(), Modifier.weight(1f))
-        StatBlock("Low", stats.lowCount.toString(), Modifier.weight(1f))
-      }
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        StatBlock("High", stats.highCount.toString(), Modifier.weight(1f))
-        StatBlock("Lab HbA1c", latestHba1c?.value?.let { "%.1f%%".format(it) } ?: "Not logged", Modifier.weight(1f))
+      if (largeFont) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          StatBlock("Average", stats.average?.let { "${it.toInt()} mg/dL" } ?: "--")
+          StatBlock("Checks", stats.checkCount.toString())
+          StatBlock("Low", stats.lowCount.toString())
+          StatBlock("High", stats.highCount.toString())
+          StatBlock("Lab HbA1c", latestHba1c?.value?.let { "%.1f%%".format(it) } ?: "Not logged")
+        }
+      } else {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          StatBlock("Average", stats.average?.let { "${it.toInt()} mg/dL" } ?: "--", Modifier.weight(1f))
+          StatBlock("Checks", stats.checkCount.toString(), Modifier.weight(1f))
+          StatBlock("Low", stats.lowCount.toString(), Modifier.weight(1f))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          StatBlock("High", stats.highCount.toString(), Modifier.weight(1f))
+          StatBlock("Lab HbA1c", latestHba1c?.value?.let { "%.1f%%".format(it) } ?: "Not logged", Modifier.weight(1f))
+        }
       }
       Text(
         text = "A low is under 70 mg/dL. Control solution checks don't count.",
@@ -187,16 +203,25 @@ fun HistoryScreen(
         Text("Not logged in this period.", style = MaterialTheme.typography.bodyMedium)
       } else {
         stats.buckets.forEach { bucket ->
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Text("${bucket.label} (${bucket.fromHour}:00\u2013${bucket.toHour}:00)", style = MaterialTheme.typography.bodyMedium)
-            Text(
-              text = if (bucket.count == 0) "Nothing logged" else "${bucket.count} checks \u2022 avg ${bucket.average?.toInt() ?: "--"}",
-              style = MaterialTheme.typography.bodyMedium,
-              fontWeight = FontWeight.SemiBold,
-            )
+          val bucketLabel = "${bucket.label} (${bucket.fromHour}:00\u2013${bucket.toHour}:00)"
+          val bucketValue = if (bucket.count == 0) "Nothing logged" else "${bucket.count} checks \u2022 avg ${bucket.average?.toInt() ?: "--"}"
+          if (largeFont) {
+            Column {
+              Text(bucketLabel, style = MaterialTheme.typography.bodyMedium)
+              Text(bucketValue, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            }
+          } else {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(bucketLabel, style = MaterialTheme.typography.bodyMedium)
+              Text(
+                text = bucketValue,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
           }
         }
       }
@@ -211,7 +236,12 @@ fun HistoryScreen(
       OutlinedActionButton("Export CSV", onClick = { csvLauncher.launch("glyvia-report-$fileStamp.csv") })
       OutlinedActionButton("Export PDF", onClick = { pdfLauncher.launch("glyvia-report-$fileStamp.pdf") })
       exportMessage?.let { message ->
-        Text(message, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Text(
+          message,
+          style = MaterialTheme.typography.bodyMedium,
+          fontWeight = FontWeight.SemiBold,
+          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
       }
     }
     SectionCard(title = "Your targets by time of day") {
@@ -237,16 +267,13 @@ fun HistoryScreen(
         Text("No manual readings logged. Not logged doesn't mean it didn't happen.", style = MaterialTheme.typography.bodyMedium)
       } else {
         manuals.take(30).forEach { entry ->
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text("${entry.valueText()} mg/dL \u2022 Manual", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-              Text(formatDateTime(entry.measuredAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Text("${entry.valueText()} mg/dL \u2022 Manual", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(formatDateTime(entry.measuredAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+              TextButton(onClick = { editingManual = entry }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit") }
+              TextButton(onClick = { voidingManual = entry }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
             }
-            TextButton(onClick = { editingManual = entry }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit") }
-            TextButton(onClick = { voidingManual = entry }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
           }
         }
       }
@@ -303,7 +330,10 @@ fun HistoryScreen(
       onDismissRequest = { editingManual = null },
       title = { Text("Edit manual reading") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           OutlinedTextField(
             value = valueText,
             onValueChange = { valueText = it.filter { c -> c.isDigit() } },
@@ -311,8 +341,11 @@ fun HistoryScreen(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
           )
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.Switch(checked = setNow, onCheckedChange = { setNow = it })
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.toggleable(value = setNow, role = Role.Switch, onValueChange = { setNow = it }),
+          ) {
+            androidx.compose.material3.Switch(checked = setNow, onCheckedChange = null)
             Text(" Move time to now")
           }
           Text(
@@ -419,7 +452,7 @@ private fun GlucoseLineChart(
         .fillMaxWidth()
         .height(220.dp)
         .semantics {
-          contentDescription = "Glucose chart with ${points.size} readings, target $minTarget to $maxTarget mg/dL"
+          contentDescription = "Glucose chart with ${points.size} readings, range $dataMin to $dataMax mg/dL, target $minTarget to $maxTarget mg/dL"
         },
     ) {
       val left = 8.dp.toPx()
@@ -498,7 +531,10 @@ private fun TargetEditDialog(
     onDismissRequest = onDismiss,
     title = { Text("Edit target ${formatTimeRange(target.timeFrom, target.timeTo)}") },
     text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         OutlinedTextField(
           value = lowText,
           onValueChange = { lowText = it.filter { c -> c.isDigit() } },
@@ -513,7 +549,14 @@ private fun TargetEditDialog(
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
           singleLine = true,
         )
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        error?.let {
+          Text(
+            it,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          )
+        }
       }
     },
     confirmButton = {

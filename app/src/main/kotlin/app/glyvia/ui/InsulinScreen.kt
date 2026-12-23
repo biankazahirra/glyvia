@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -99,6 +104,7 @@ fun InsulinScreen(
           val selected = pen.id == selectedPenId
           val accent = if (kind == PenKind.BASAL) tokens.basal else tokens.bolus
           Surface(
+            selected = selected,
             onClick = {
               selectedPenId = pen.id
               units = 0.0
@@ -126,7 +132,7 @@ fun InsulinScreen(
                   Text("Not used after 2026. Keep it for your history or archive it.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
               }
-              RadioButton(selected = selected, onClick = { selectedPenId = pen.id; units = 0.0; purpose = if (kind == PenKind.BASAL) DosePurpose.BASAL else DosePurpose.MEAL })
+              RadioButton(selected = selected, onClick = null)
             }
           }
         }
@@ -178,8 +184,17 @@ fun InsulinScreen(
               )
             }
           }
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Switch(checked = linkReading, onCheckedChange = { linkReading = it }, enabled = state.latestEntry != null)
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.toggleable(
+              value = linkReading,
+              enabled = state.latestEntry != null,
+              role = Role.Switch,
+              onValueChange = { linkReading = it },
+            ),
+          ) {
+            Switch(checked = linkReading, onCheckedChange = null, enabled = state.latestEntry != null)
             Text(
               text = state.latestEntry?.let { "Link to latest reading (${it.valueText()} mg/dL)" } ?: "No reading to link",
               style = MaterialTheme.typography.bodyMedium,
@@ -224,7 +239,13 @@ fun InsulinScreen(
           modifier = Modifier.fillMaxWidth(),
         )
         lastSaved?.let { message ->
-          Text(message, style = MaterialTheme.typography.bodyMedium, color = tokens.inRange, fontWeight = FontWeight.Bold)
+          Text(
+            message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.inRange,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          )
         }
         if (selectedKind == PenKind.BASAL) {
           Text(
@@ -284,7 +305,7 @@ fun InsulinScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          ChipFlow {
             TextButton(onClick = { editingPen = pen }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit") }
             if (kind == PenKind.BASAL && !pen.active && pen.archivedAt == null) {
               TextButton(onClick = { onSetActiveBasal(pen.id) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Use as active basal") }
@@ -344,7 +365,10 @@ fun InsulinScreen(
       onDismissRequest = { editingDose = null },
       title = { Text("Edit dose") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
           Text("${pen.name} \u2022 taken ${formatDateTime(dose.takenAt)}", style = MaterialTheme.typography.bodyMedium)
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = { editUnits = (editUnits - step).coerceAtLeast(0.0) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("\u2212") }
@@ -358,12 +382,23 @@ fun InsulinScreen(
               }
             }
           }
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(checked = editTimeNow, onCheckedChange = { editTimeNow = it })
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.toggleable(value = editTimeNow, role = Role.Switch, onValueChange = { editTimeNow = it }),
+          ) {
+            Switch(checked = editTimeNow, onCheckedChange = null)
             Text(" Move time to now")
           }
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(checked = editLink, onCheckedChange = { editLink = it }, enabled = state.latestEntry != null)
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.toggleable(
+              value = editLink,
+              enabled = state.latestEntry != null,
+              role = Role.Switch,
+              onValueChange = { editLink = it },
+            ),
+          ) {
+            Switch(checked = editLink, onCheckedChange = null, enabled = state.latestEntry != null)
             Text(" Link latest reading")
           }
           Text(

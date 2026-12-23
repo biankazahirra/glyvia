@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -28,6 +29,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -132,7 +137,7 @@ fun ContextScreen(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
           )
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          ChipFlow {
             FilterChip(selected = ketoneUnit == "BLOOD", onClick = { ketoneUnit = "BLOOD" }, label = { Text("Blood") }, modifier = Modifier.heightIn(min = 48.dp))
             FilterChip(selected = ketoneUnit == "URINE", onClick = { ketoneUnit = "URINE" }, label = { Text("Urine") }, modifier = Modifier.heightIn(min = 48.dp))
           }
@@ -161,13 +166,26 @@ fun ContextScreen(
       }
 
       if (type != EventType.NOTE && type != EventType.HBA1C) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Switch(checked = linkReading, onCheckedChange = { linkReading = it }, enabled = state.latestEntry != null)
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.toggleable(
+            value = linkReading,
+            enabled = state.latestEntry != null,
+            role = Role.Switch,
+            onValueChange = { linkReading = it },
+          ),
+        ) {
+          Switch(checked = linkReading, onCheckedChange = null, enabled = state.latestEntry != null)
           Text(state.latestEntry?.let { "Link to latest reading (${it.valueText()} mg/dL)" } ?: "No reading to link", style = MaterialTheme.typography.bodyMedium)
         }
       }
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Switch(checked = shared, onCheckedChange = { shared = it })
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.toggleable(value = shared, role = Role.Switch, onValueChange = { shared = it }),
+      ) {
+        Switch(checked = shared, onCheckedChange = null)
         Text("Share with Viewer", style = MaterialTheme.typography.bodyMedium)
       }
       Text(
@@ -175,8 +193,22 @@ fun ContextScreen(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-      error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-      savedMessage?.let { Text(it, color = LocalGlyviaTokens.current.inRange, fontWeight = FontWeight.Bold) }
+      error?.let {
+        Text(
+          it,
+          color = MaterialTheme.colorScheme.error,
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+      }
+      savedMessage?.let {
+        Text(
+          it,
+          color = LocalGlyviaTokens.current.inRange,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+      }
       GlyviaButton(
         text = "Save ${type.name.lowercase().replaceFirstChar { it.uppercase() }}",
         onClick = {
@@ -304,7 +336,7 @@ private fun EventRow(event: EventEntity, onEdit: () -> Unit, onVoid: () -> Unit)
       if (event.readingId != null) add("Linked reading")
     }.joinToString(" \u2022 ")
     Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    ChipFlow {
       TextButton(onClick = onEdit, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit") }
       TextButton(onClick = onVoid, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel entry") }
     }
@@ -334,7 +366,10 @@ private fun EventEditDialog(
     onDismissRequest = onDismiss,
     title = { Text("Edit ${type.name.lowercase()}") },
     text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         when (type) {
           EventType.CARBS -> {
             OutlinedTextField(value = valueText, onValueChange = { valueText = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Carbs (g)") }, singleLine = true)
@@ -342,7 +377,7 @@ private fun EventEditDialog(
           }
           EventType.KETONE -> {
             OutlinedTextField(value = valueText, onValueChange = { valueText = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Ketone level") }, singleLine = true)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChipFlow {
               FilterChip(selected = unit == "BLOOD", onClick = { unit = "BLOOD" }, label = { Text("Blood") })
               FilterChip(selected = unit == "URINE", onClick = { unit = "URINE" }, label = { Text("Urine") })
             }
@@ -351,12 +386,18 @@ private fun EventEditDialog(
           EventType.NOTE -> OutlinedTextField(value = noteText, onValueChange = { noteText = it }, label = { Text("Note") }, minLines = 3)
           EventType.HBA1C -> OutlinedTextField(value = valueText, onValueChange = { valueText = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("HbA1c (%)") }, singleLine = true)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Switch(checked = timeNow, onCheckedChange = { timeNow = it })
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.toggleable(value = timeNow, role = Role.Switch, onValueChange = { timeNow = it }),
+        ) {
+          Switch(checked = timeNow, onCheckedChange = null)
           Text(" Move time to now")
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Switch(checked = shared, onCheckedChange = { shared = it })
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.toggleable(value = shared, role = Role.Switch, onValueChange = { shared = it }),
+        ) {
+          Switch(checked = shared, onCheckedChange = null)
           Text(" Share with Viewer")
         }
         Text("Changes are saved in the history.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
