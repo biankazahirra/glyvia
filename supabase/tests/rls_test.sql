@@ -35,7 +35,7 @@ begin
   raise exception 'not ok - expected error: %', descr;
 end $$;
 
-select '1..88';
+select '1..97';
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-000000000001', 'owner@test.local'),
@@ -110,6 +110,9 @@ values (
   'device-token-1', 1, 1
 );
 
+insert into public.alert_settings (owner_id, created_at, updated_at, very_high)
+values ('00000000-0000-0000-0000-000000000001', 1, 1, 250);
+
 insert into public.invite_codes (id, owner_id, code, created_at)
 values
   ('90000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000005', 'OWNER5CODE', 1),
@@ -122,17 +125,19 @@ select pg_temp.ok(
    where n.nspname = 'public'
      and c.relname in (
        'meter_readings', 'manual_readings', 'pens', 'insulin_doses',
-       'events', 'targets', 'shares', 'device_tokens', 'invite_codes'
+       'events', 'targets', 'shares', 'device_tokens', 'invite_codes',
+       'alert_settings', 'alert_deliveries'
      )
-     and c.relrowsecurity) = 9,
-  'RLS enabled on all 9 tables'
+     and c.relrowsecurity) = 11,
+  'RLS enabled on all 11 tables'
 );
 
 select pg_temp.ok(
   not exists (
     select 1 from unnest(array[
       'meter_readings', 'manual_readings', 'pens', 'insulin_doses',
-      'events', 'targets', 'shares', 'device_tokens', 'invite_codes'
+      'events', 'targets', 'shares', 'device_tokens', 'invite_codes',
+      'alert_settings', 'alert_deliveries'
     ]) t(name)
     where has_table_privilege('anon', 'public.' || t.name, 'SELECT')
        or has_table_privilege('anon', 'public.' || t.name, 'INSERT')
@@ -148,6 +153,14 @@ select pg_temp.ok(
   and not has_table_privilege('authenticated', 'public.meter_readings', 'UPDATE')
   and not has_table_privilege('authenticated', 'public.meter_readings', 'DELETE'),
   'authenticated grants: data select and meter insert-only'
+);
+
+select pg_temp.ok(
+  has_table_privilege('authenticated', 'public.alert_settings', 'SELECT')
+  and has_table_privilege('authenticated', 'public.alert_settings', 'UPDATE')
+  and not has_table_privilege('authenticated', 'public.alert_deliveries', 'SELECT')
+  and not has_table_privilege('authenticated', 'public.alert_deliveries', 'INSERT'),
+  'authenticated can edit settings but cannot touch alert deliveries'
 );
 
 select pg_temp.ok(
@@ -172,6 +185,20 @@ select pg_temp.ok((select count(*) from public.events) = 3, 'owner sees own even
 select pg_temp.ok((select count(*) from public.targets) = 1, 'owner sees own targets');
 select pg_temp.ok((select count(*) from public.shares) = 2, 'owner sees own shares');
 select pg_temp.ok((select count(*) from public.device_tokens) = 1, 'owner sees own device tokens');
+select pg_temp.ok((select count(*) from public.alert_settings) = 1, 'owner sees own alert settings');
+select pg_temp.ok(
+  pg_temp.affected($$
+    insert into public.alert_settings (owner_id, created_at, updated_at, very_high)
+    values ('00000000-0000-0000-0000-000000000001', 2, 2, 270)
+    on conflict (owner_id) do update
+      set very_high = excluded.very_high, updated_at = excluded.updated_at
+  $$) = 1,
+  'owner updates own alert settings'
+);
+select pg_temp.expect_error($$
+  insert into public.alert_settings (owner_id, created_at, updated_at, very_high)
+  values ('00000000-0000-0000-0000-000000000005', 2, 2, 270)
+$$, 'owner cannot create alert settings for another owner');
 
 select pg_temp.ok(
   pg_temp.affected($$
@@ -293,6 +320,18 @@ select pg_temp.ok((select count(*) from public.targets) = 1, 'viewer sees shared
 select pg_temp.ok((select count(*) from public.shares) = 1, 'viewer sees own active share');
 select pg_temp.ok((select count(*) from public.device_tokens) = 0, 'viewer does not see device tokens');
 select pg_temp.ok((select count(*) from public.invite_codes) = 0, 'viewer cannot read invite codes');
+select pg_temp.ok((select count(*) from public.alert_settings) = 0, 'viewer cannot read alert settings');
+select pg_temp.ok(
+  pg_temp.affected($$
+    update public.alert_settings set very_high = 300
+    where owner_id = '00000000-0000-0000-0000-000000000001'
+  $$) = 0,
+  'viewer cannot update owner alert settings'
+);
+select pg_temp.expect_error($$
+  insert into public.alert_settings (owner_id, created_at, updated_at, very_high)
+  values ('00000000-0000-0000-0000-000000000002', 2, 2, 300)
+$$, 'viewer cannot create alert settings');
 select pg_temp.expect_error($$
   insert into public.invite_codes (id, owner_id, code, created_at)
   values ('90000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'VIEWERCODE', 2)
@@ -367,6 +406,7 @@ select pg_temp.ok((select count(*) from public.events) = 0, 'revoked viewer sees
 select pg_temp.ok((select count(*) from public.targets) = 0, 'revoked viewer sees no targets');
 select pg_temp.ok((select count(*) from public.shares) = 0, 'revoked viewer sees no shares');
 select pg_temp.ok((select count(*) from public.device_tokens) = 0, 'revoked viewer sees no device tokens');
+select pg_temp.ok((select count(*) from public.alert_settings) = 0, 'revoked viewer sees no alert settings');
 
 select pg_temp.ok(
   pg_temp.affected($$
@@ -394,6 +434,7 @@ select pg_temp.ok((select count(*) from public.events) = 0, 'stranger sees no ev
 select pg_temp.ok((select count(*) from public.targets) = 0, 'stranger sees no targets');
 select pg_temp.ok((select count(*) from public.shares) = 0, 'stranger sees no shares');
 select pg_temp.ok((select count(*) from public.device_tokens) = 0, 'stranger sees no device tokens');
+select pg_temp.ok((select count(*) from public.alert_settings) = 0, 'stranger sees no alert settings');
 select pg_temp.ok(
   (select count(*) from public.invite_codes where owner_id = '00000000-0000-0000-0000-000000000005') = 0,
   'stranger cannot read another owner invite codes'
