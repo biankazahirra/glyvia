@@ -36,6 +36,7 @@ import app.glyvia.ui.theme.HeaderLow
 fun ViewerScreen(
   state: GlyviaUiState,
   onRefresh: () -> Unit,
+  onSettings: () -> Unit,
 ) {
   val now = rememberNow()
   val latest = rememberLatest(state.entries)
@@ -48,7 +49,7 @@ fun ViewerScreen(
       .padding(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    ViewerHeading()
+    ViewerHeading(onSettings = onSettings)
     if (state.cloud.accessRevoked) {
       RevokedCard(modifier = Modifier.padding(horizontal = 16.dp))
       return@Column
@@ -165,7 +166,7 @@ private fun rememberLatest(entries: List<GlucoseEntry>): GlucoseEntry? =
   entries.firstOrNull { !it.isControl }
 
 @Composable
-private fun ViewerHeading() {
+private fun ViewerHeading(onSettings: () -> Unit) {
   Row(
     modifier = Modifier
       .fillMaxWidth()
@@ -183,6 +184,7 @@ private fun ViewerHeading() {
       )
     }
     StatusPill(text = "Read-only", color = MaterialTheme.colorScheme.primary)
+    SettingsIconButton(onSettings)
   }
 }
 

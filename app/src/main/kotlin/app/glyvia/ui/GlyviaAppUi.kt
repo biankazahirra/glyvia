@@ -57,7 +57,7 @@ private enum class MainTab(val label: String, val icon: Int) {
   EMERGENCY("Emergency", R.drawable.ic_nav_emergency),
   CLOUD("Cloud", R.drawable.ic_nav_cloud),
 }
-private enum class SubScreen { CONNECT, REMINDERS, CLOUD }
+private enum class SubScreen { CONNECT, REMINDERS, CLOUD, SETTINGS }
 
 private val ownerTabs = listOf(MainTab.HOME, MainTab.INSULIN, MainTab.CONTEXT, MainTab.HISTORY)
 private val viewerTabs = listOf(MainTab.VIEWER, MainTab.EMERGENCY, MainTab.CLOUD)
@@ -71,6 +71,7 @@ fun GlyviaAppUi(
   val viewerMode = state.cloud.viewerMode
   var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
   var subScreen by rememberSaveable { mutableStateOf<SubScreen?>(null) }
+  var returnToSettings by rememberSaveable { mutableStateOf(false) }
   val orderedTabs = if (viewerMode) viewerTabs else ownerTabs
   val reduceMotion = rememberReducedMotion()
 
@@ -78,6 +79,7 @@ fun GlyviaAppUi(
     val tabs = if (viewerMode) viewerTabs else ownerTabs
     if (tab !in tabs) tab = tabs.first()
     subScreen = null
+    returnToSettings = false
   }
 
   val activeLowFlow = state.lowFlow
@@ -118,14 +120,52 @@ fun GlyviaAppUi(
     return
   }
 
-  BackHandler(enabled = subScreen != null) { subScreen = null }
+  BackHandler(enabled = subScreen != null) {
+    if (returnToSettings) {
+      returnToSettings = false
+      subScreen = SubScreen.SETTINGS
+    } else {
+      subScreen = null
+    }
+  }
+
+  fun closeSubScreen() {
+    if (returnToSettings) {
+      returnToSettings = false
+      subScreen = SubScreen.SETTINGS
+    } else {
+      subScreen = null
+    }
+  }
 
   when (subScreen) {
+    SubScreen.SETTINGS -> {
+      Surface(modifier = Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
+        SettingsScreen(
+          state = state,
+          onBack = { subScreen = null },
+          onOpenMeter = {
+            returnToSettings = true
+            subScreen = SubScreen.CONNECT
+          },
+          onOpenReminders = {
+            returnToSettings = true
+            subScreen = SubScreen.REMINDERS
+          },
+          onOpenCloud = {
+            returnToSettings = true
+            subScreen = SubScreen.CLOUD
+          },
+          onSignOut = { viewModel.cloudSignOut() },
+        )
+      }
+      return
+    }
     SubScreen.CONNECT -> {
       Surface(modifier = Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
         ConnectMeterScreen(
           state = state,
-          onBack = { subScreen = null },
+          onBack = ::closeSubScreen,
           onPair = onPairMeter,
           onSync = { viewModel.syncMeter(forceAll = false) },
           onFetchAll = { viewModel.syncMeter(forceAll = true) },
@@ -138,7 +178,7 @@ fun GlyviaAppUi(
       Surface(modifier = Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
         RemindersScreen(
           state = state,
-          onBack = { subScreen = null },
+          onBack = ::closeSubScreen,
           onUpdateGlucose = { enabled, hours -> viewModel.updateGlucoseReminder(enabled, hours) },
           onUpdateBasal = { enabled, minute -> viewModel.updateBasalReminder(enabled, minute) },
         )
@@ -147,7 +187,7 @@ fun GlyviaAppUi(
     }
     SubScreen.CLOUD -> {
       Surface(modifier = Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
-        GlyviaCloudScreen(state = state, viewModel = viewModel, onBack = { subScreen = null })
+        GlyviaCloudScreen(state = state, viewModel = viewModel, onBack = ::closeSubScreen)
       }
       return
     }
@@ -168,6 +208,7 @@ fun GlyviaAppUi(
             onClick = {
               tab = option
               subScreen = null
+              returnToSettings = false
             },
             colors = NavigationBarItemDefaults.colors(
               selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -235,8 +276,10 @@ fun GlyviaAppUi(
           MainTab.HOME -> HomeScreen(
             state = state,
             onConnectMeter = { subScreen = SubScreen.CONNECT },
-            onReminders = { subScreen = SubScreen.REMINDERS },
-            onCloud = { subScreen = SubScreen.CLOUD },
+            onSettings = {
+              returnToSettings = false
+              subScreen = SubScreen.SETTINGS
+            },
             onLogInsulin = { tab = MainTab.INSULIN },
             onAddContext = { tab = MainTab.CONTEXT },
             onReopenLowFlow = { viewModel.reopenLowFlow() },
@@ -276,6 +319,10 @@ fun GlyviaAppUi(
           MainTab.VIEWER -> ViewerScreen(
             state = state,
             onRefresh = { viewModel.viewerRefresh() },
+            onSettings = {
+              returnToSettings = false
+              subScreen = SubScreen.SETTINGS
+            },
           )
           MainTab.EMERGENCY -> ViewerEmergencyScreen(
             state = state,

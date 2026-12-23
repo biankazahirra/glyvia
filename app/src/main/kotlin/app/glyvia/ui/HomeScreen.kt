@@ -15,11 +15,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -33,6 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -78,8 +77,7 @@ import kotlinx.coroutines.launch
 fun HomeScreen(
   state: GlyviaUiState,
   onConnectMeter: () -> Unit,
-  onReminders: () -> Unit,
-  onCloud: () -> Unit,
+  onSettings: () -> Unit,
   onLogInsulin: () -> Unit,
   onAddContext: () -> Unit,
   onReopenLowFlow: () -> Unit,
@@ -108,12 +106,19 @@ fun HomeScreen(
         modifier = Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Text(
-          text = "Glyvia",
-          style = MaterialTheme.typography.headlineMedium,
-          fontWeight = FontWeight.ExtraBold,
-        )
-        HomeShortcuts(onReminders = onReminders, onConnectMeter = onConnectMeter, onCloud = onCloud)
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "Glyvia",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.weight(1f),
+          )
+          SettingsIconButton(onSettings)
+        }
         if (!state.paired) {
           Text(
             text = "No meter paired yet. You can still add readings by hand. They'll be marked Manual.",
@@ -152,6 +157,7 @@ fun HomeScreen(
         target = target,
         nowMillis = now,
         bleedStatusBar = true,
+        onSettings = onSettings,
       )
       Column(
         modifier = Modifier.padding(horizontal = 16.dp),
@@ -172,8 +178,6 @@ fun HomeScreen(
             GlucoseLineChart(todayChartEntries, HistoryPeriod.DAY, state.targets, compact = true)
           }
         }
-
-        HomeShortcuts(onReminders = onReminders, onConnectMeter = onConnectMeter, onCloud = onCloud)
 
         if (latest.isLow) {
           Surface(
@@ -272,49 +276,16 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeShortcuts(
-  onReminders: () -> Unit,
-  onConnectMeter: () -> Unit,
-  onCloud: () -> Unit,
+fun SettingsIconButton(
+  onClick: () -> Unit,
+  tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-  ChipFlow {
-    ShortcutChip("Reminders", R.drawable.ic_shortcut_bell, onReminders)
-    ShortcutChip("Meter", R.drawable.ic_shortcut_bluetooth, onConnectMeter)
-    ShortcutChip("Cloud", R.drawable.ic_nav_cloud, onCloud)
-  }
-}
-
-@Composable
-private fun ShortcutChip(label: String, icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-  val interactionSource = remember { MutableInteractionSource() }
-  Surface(
-    onClick = onClick,
-    modifier = modifier.heightIn(min = 48.dp).pressFeedback(interactionSource),
-    shape = RoundedCornerShape(50.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
-    contentColor = MaterialTheme.colorScheme.onSurface,
-    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-    interactionSource = interactionSource,
-  ) {
-    Row(
-      modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-      horizontalArrangement = Arrangement.Center,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Icon(
-        painter = painterResource(icon),
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(18.dp),
-      )
-      Spacer(Modifier.width(6.dp))
-      Text(
-        text = label,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1,
-      )
-    }
+  IconButton(onClick = onClick) {
+    Icon(
+      painter = painterResource(R.drawable.ic_settings),
+      contentDescription = "Settings",
+      tint = tint,
+    )
   }
 }
 
@@ -326,6 +297,7 @@ fun GlucoseHeader(
   target: app.glyvia.domain.TargetSlot?,
   nowMillis: Long,
   bleedStatusBar: Boolean = false,
+  onSettings: (() -> Unit)? = null,
 ) {
   val status = entry.statusLabel(target)
   val targetBackground = when (status) {
@@ -364,14 +336,20 @@ fun GlucoseHeader(
           text = "Latest glucose",
           style = MaterialTheme.typography.labelLarge,
           color = foreground.copy(alpha = 0.9f),
+          modifier = Modifier.weight(1f),
         )
-        Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.2f), contentColor = foreground) {
-          Text(
-            text = if (entry.isManual) "Manual" else "Meter",
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-          )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.2f), contentColor = foreground) {
+            Text(
+              text = if (entry.isManual) "Manual" else "Meter",
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+          if (onSettings != null) {
+            SettingsIconButton(onSettings, tint = foreground)
+          }
         }
       }
       AnimatedContent(
