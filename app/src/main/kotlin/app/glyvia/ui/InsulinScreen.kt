@@ -105,7 +105,8 @@ fun InsulinScreen(
               purpose = if (kind == PenKind.BASAL) DosePurpose.BASAL else DosePurpose.MEAL
             },
             shape = RoundedCornerShape(16.dp),
-            color = if (selected) accent.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface,
+            color = if (selected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainer,
+            border = if (selected) androidx.compose.foundation.BorderStroke(1.5.dp, accent) else null,
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
           ) {
             Row(

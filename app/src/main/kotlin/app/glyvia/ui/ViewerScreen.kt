@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.glyvia.R
 import app.glyvia.data.EventEntity
 import app.glyvia.domain.DoseRecord
 import app.glyvia.domain.EventType
@@ -57,6 +58,7 @@ fun ViewerScreen(
         title = "No shared readings yet",
         body = "Not logged doesn't mean safe. Readings show up after the Owner syncs and this phone refreshes.",
         modifier = Modifier.padding(horizontal = 16.dp),
+        icon = R.drawable.ic_nav_viewer,
       )
     } else {
       GlucoseHeader(
@@ -131,8 +133,9 @@ fun ViewerEmergencyScreen(
     val latestIsLow = latest?.isLow == true
     Surface(
       shape = RoundedCornerShape(20.dp),
-      color = if (latestIsLow) HeaderLow else MaterialTheme.colorScheme.surfaceVariant,
+      color = if (latestIsLow) HeaderLow else MaterialTheme.colorScheme.surfaceContainerLow,
       contentColor = if (latestIsLow) Color.White else MaterialTheme.colorScheme.onSurface,
+      border = if (latestIsLow) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -1,7 +1,11 @@
 package app.glyvia.ui
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -12,20 +16,25 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import app.glyvia.R
 import app.glyvia.domain.EventType
 
@@ -60,6 +69,16 @@ fun GlyviaAppUi(
   }
 
   val activeLowFlow = state.lowFlow
+  val darkSystem = isSystemInDarkTheme()
+  val lightBackground = !darkSystem && subScreen == null && activeLowFlow == null && !(tab == MainTab.HOME && state.latestEntry != null)
+  val view = LocalView.current
+  val window = (LocalContext.current as? Activity)?.window
+  DisposableEffect(window, view, lightBackground) {
+    if (window != null) {
+      WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = lightBackground
+    }
+    onDispose {}
+  }
   if (activeLowFlow != null) {
     BackHandler { viewModel.dismissLowFlow() }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -126,7 +145,10 @@ fun GlyviaAppUi(
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
     bottomBar = {
-      NavigationBar {
+      NavigationBar(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 0.dp,
+      ) {
         val tabs = if (viewerMode) viewerTabs else ownerTabs
         tabs.forEach { option ->
           val selected = tab == option
@@ -136,6 +158,13 @@ fun GlyviaAppUi(
               tab = option
               subScreen = null
             },
+            colors = NavigationBarItemDefaults.colors(
+              selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+              selectedTextColor = MaterialTheme.colorScheme.onSurface,
+              indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+              unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
             icon = {
               Icon(
                 painter = painterResource(option.icon),
@@ -167,61 +196,63 @@ fun GlyviaAppUi(
         )
         .background(MaterialTheme.colorScheme.background),
     ) {
-      when (tab) {
-        MainTab.HOME -> HomeScreen(
-          state = state,
-          onConnectMeter = { subScreen = SubScreen.CONNECT },
-          onReminders = { subScreen = SubScreen.REMINDERS },
-          onCloud = { subScreen = SubScreen.CLOUD },
-          onLogInsulin = { tab = MainTab.INSULIN },
-          onAddContext = { tab = MainTab.CONTEXT },
-          onReopenLowFlow = { viewModel.reopenLowFlow() },
-          onAddManualReading = { value -> viewModel.logManualReading(value) },
-        )
-        MainTab.INSULIN -> InsulinScreen(
-          state = state,
-          onLogDose = { penId, units, purpose, takenAt, readingId ->
-            viewModel.logDose(penId, units, purpose, takenAt, readingId)
-          },
-          onEditDose = { id, penId, units, purpose, takenAt, readingId ->
-            viewModel.editDose(id, penId, units, purpose, takenAt, readingId)
-          },
-          onVoidDose = { viewModel.voidDose(it) },
-          onSetActiveBasal = { viewModel.setActiveBasal(it) },
-          onArchivePen = { viewModel.archivePen(it) },
-          onUpdatePreset = { id, name, step -> viewModel.updatePenPreset(id, name, step) },
-        )
-        MainTab.CONTEXT -> ContextScreen(
-          state = state,
-          onLogEvent = { type, value, unit, tags, text, occurredAt, readingId, shared ->
-            viewModel.logEvent(type, value, unit, tags, text, occurredAt, readingId, shared)
-          },
-          onEditEvent = { id, type, value, unit, tags, text, occurredAt, readingId, shared ->
-            viewModel.editEvent(id, type, value, unit, tags, text, occurredAt, readingId, shared)
-          },
-          onVoidEvent = { viewModel.voidEvent(it) },
-        )
-        MainTab.HISTORY -> HistoryScreen(
-          state = state,
-          onEditTarget = { id, timeFrom, timeTo, low, high ->
-            viewModel.updateTarget(id, timeFrom, timeTo, low, high)
-          },
-          onEditManual = { id, mgDl, measuredAt -> viewModel.editManualReading(id, mgDl, measuredAt) },
-          onVoidManual = { viewModel.voidManualReading(it) },
-        )
-        MainTab.VIEWER -> ViewerScreen(
-          state = state,
-          onRefresh = { viewModel.viewerRefresh() },
-        )
-        MainTab.EMERGENCY -> ViewerEmergencyScreen(
-          state = state,
-          onRefresh = { viewModel.viewerRefresh() },
-        )
-        MainTab.CLOUD -> GlyviaCloudScreen(
-          state = state,
-          viewModel = viewModel,
-          onBack = { tab = MainTab.VIEWER },
-        )
+      Crossfade(targetState = tab, animationSpec = tween(180), label = "tab") { currentTab ->
+        when (currentTab) {
+          MainTab.HOME -> HomeScreen(
+            state = state,
+            onConnectMeter = { subScreen = SubScreen.CONNECT },
+            onReminders = { subScreen = SubScreen.REMINDERS },
+            onCloud = { subScreen = SubScreen.CLOUD },
+            onLogInsulin = { tab = MainTab.INSULIN },
+            onAddContext = { tab = MainTab.CONTEXT },
+            onReopenLowFlow = { viewModel.reopenLowFlow() },
+            onAddManualReading = { value -> viewModel.logManualReading(value) },
+          )
+          MainTab.INSULIN -> InsulinScreen(
+            state = state,
+            onLogDose = { penId, units, purpose, takenAt, readingId ->
+              viewModel.logDose(penId, units, purpose, takenAt, readingId)
+            },
+            onEditDose = { id, penId, units, purpose, takenAt, readingId ->
+              viewModel.editDose(id, penId, units, purpose, takenAt, readingId)
+            },
+            onVoidDose = { viewModel.voidDose(it) },
+            onSetActiveBasal = { viewModel.setActiveBasal(it) },
+            onArchivePen = { viewModel.archivePen(it) },
+            onUpdatePreset = { id, name, step -> viewModel.updatePenPreset(id, name, step) },
+          )
+          MainTab.CONTEXT -> ContextScreen(
+            state = state,
+            onLogEvent = { type, value, unit, tags, text, occurredAt, readingId, shared ->
+              viewModel.logEvent(type, value, unit, tags, text, occurredAt, readingId, shared)
+            },
+            onEditEvent = { id, type, value, unit, tags, text, occurredAt, readingId, shared ->
+              viewModel.editEvent(id, type, value, unit, tags, text, occurredAt, readingId, shared)
+            },
+            onVoidEvent = { viewModel.voidEvent(it) },
+          )
+          MainTab.HISTORY -> HistoryScreen(
+            state = state,
+            onEditTarget = { id, timeFrom, timeTo, low, high ->
+              viewModel.updateTarget(id, timeFrom, timeTo, low, high)
+            },
+            onEditManual = { id, mgDl, measuredAt -> viewModel.editManualReading(id, mgDl, measuredAt) },
+            onVoidManual = { viewModel.voidManualReading(it) },
+          )
+          MainTab.VIEWER -> ViewerScreen(
+            state = state,
+            onRefresh = { viewModel.viewerRefresh() },
+          )
+          MainTab.EMERGENCY -> ViewerEmergencyScreen(
+            state = state,
+            onRefresh = { viewModel.viewerRefresh() },
+          )
+          MainTab.CLOUD -> GlyviaCloudScreen(
+            state = state,
+            viewModel = viewModel,
+            onBack = { tab = MainTab.VIEWER },
+          )
+        }
       }
     }
   }

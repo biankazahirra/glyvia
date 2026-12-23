@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -18,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -32,9 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.glyvia.R
 import app.glyvia.domain.DoseRecord
 import app.glyvia.domain.GlucoseEntry
 import app.glyvia.domain.PenKind
@@ -94,6 +100,7 @@ fun HomeScreen(
         title = "No readings yet",
         body = "Nothing logged on this phone yet. Connect your meter or add a reading by hand to get started.",
         modifier = Modifier.padding(horizontal = 16.dp),
+        icon = R.drawable.ic_stat_glyvia,
       )
       Column(
         modifier = Modifier.padding(horizontal = 16.dp),
@@ -104,8 +111,8 @@ fun HomeScreen(
           text = "Add manual reading",
           onClick = { showManualDialog = true },
           modifier = Modifier.fillMaxWidth(),
-          containerColor = MaterialTheme.colorScheme.secondary,
-          contentColor = MaterialTheme.colorScheme.onSecondary,
+          containerColor = MaterialTheme.colorScheme.secondaryContainer,
+          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         )
       }
     } else {
@@ -207,10 +214,46 @@ private fun HomeShortcuts(
   onConnectMeter: () -> Unit,
   onCloud: () -> Unit,
 ) {
-  FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-    TextButton(onClick = onReminders, modifier = Modifier.heightIn(min = 52.dp)) { Text("Reminders") }
-    TextButton(onClick = onConnectMeter, modifier = Modifier.heightIn(min = 52.dp)) { Text("Meter") }
-    TextButton(onClick = onCloud, modifier = Modifier.heightIn(min = 52.dp)) { Text("Cloud") }
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    ShortcutChip("Reminders", R.drawable.ic_shortcut_bell, onReminders, Modifier.weight(1f))
+    ShortcutChip("Meter", R.drawable.ic_shortcut_bluetooth, onConnectMeter, Modifier.weight(1f))
+    ShortcutChip("Cloud", R.drawable.ic_nav_cloud, onCloud, Modifier.weight(1f))
+  }
+}
+
+@Composable
+private fun ShortcutChip(label: String, icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  Surface(
+    onClick = onClick,
+    modifier = modifier.heightIn(min = 44.dp),
+    shape = RoundedCornerShape(50.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+      horizontalArrangement = Arrangement.Center,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Icon(
+        painter = painterResource(icon),
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(18.dp),
+      )
+      Spacer(Modifier.width(6.dp))
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
   }
 }
 
@@ -242,41 +285,63 @@ fun GlucoseHeader(
     Column(
       modifier = Modifier
         .then(if (bleedStatusBar) Modifier.statusBarsPadding() else Modifier)
-        .padding(horizontal = 20.dp, vertical = 18.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+        .padding(horizontal = 20.dp, vertical = 16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text("Latest glucose", style = MaterialTheme.typography.titleMedium, color = foreground)
-        Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.22f), contentColor = foreground) {
+        Text(
+          text = "Latest glucose",
+          style = MaterialTheme.typography.labelLarge,
+          color = foreground.copy(alpha = 0.9f),
+        )
+        Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.2f), contentColor = foreground) {
           Text(
             text = if (entry.isManual) "Manual" else "Meter",
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
           )
         }
       }
-      Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+      Row(verticalAlignment = Alignment.Bottom) {
         Text(
           text = value,
           style = MaterialTheme.typography.displayLarge,
           fontWeight = FontWeight.ExtraBold,
+          modifier = Modifier.alignByBaseline(),
         )
         Text(
           text = "mg/dL",
           style = MaterialTheme.typography.titleMedium,
-          color = foreground,
+          fontWeight = FontWeight.SemiBold,
+          color = foreground.copy(alpha = 0.9f),
+          modifier = Modifier.alignByBaseline().padding(start = 8.dp, bottom = 8.dp),
         )
       }
-      Text(
-        text = "$status \u2022 Target $targetLow\u2013$targetHigh mg/dL",
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.2f), contentColor = foreground) {
+          Text(
+            text = status,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+        Text(
+          text = "Target $targetLow\u2013$targetHigh mg/dL",
+          style = MaterialTheme.typography.bodyMedium,
+          color = foreground.copy(alpha = 0.92f),
+          modifier = Modifier.weight(1f),
+        )
+      }
       RangeBar(
         value = entry.mgDl ?: if (entry.isLow) 55 else 270,
         status = entry.status,
@@ -285,7 +350,7 @@ fun GlucoseHeader(
       Text(
         text = "${formatClock(entry.measuredAt)} \u2022 ${formatAge(entry.measuredAt, nowMillis)} \u2022 ${entry.sourceLabel}",
         style = MaterialTheme.typography.bodyMedium,
-        color = foreground.copy(alpha = 0.95f),
+        color = foreground.copy(alpha = 0.9f),
       )
     }
   }
@@ -303,9 +368,10 @@ private fun DoseSummaryCard(
   Surface(
     modifier = modifier,
     shape = RoundedCornerShape(20.dp),
-    color = MaterialTheme.colorScheme.surfaceVariant,
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
   ) {
-    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
       PenKindLabel(kind)
       if (dose == null) {

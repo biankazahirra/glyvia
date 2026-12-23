@@ -1,5 +1,6 @@
 package app.glyvia.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,9 +14,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -139,11 +144,12 @@ fun SectionCard(
   Surface(
     modifier = modifier.fillMaxWidth(),
     shape = RoundedCornerShape(20.dp),
-    color = MaterialTheme.colorScheme.surfaceVariant,
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
   ) {
     Column(
-      modifier = Modifier.padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      modifier = Modifier.padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
         text = title,
@@ -174,38 +180,33 @@ fun RangeBar(
   val highFraction = ((highTarget - minScale).toFloat() / span).coerceIn(0f, 1f)
   val description = "Reading ${if (status == ReadingStatus.OK) "$value mg/dL" else status.name}, target $lowTarget to $highTarget mg/dL"
 
-  Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+  Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Canvas(
       modifier = Modifier
         .fillMaxWidth()
-        .height(28.dp)
+        .height(30.dp)
         .semantics { contentDescription = description },
     ) {
-      val trackHeight = size.height * 0.34f
+      val trackHeight = size.height * 0.30f
       val top = (size.height - trackHeight) / 2f
       val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
-      drawRoundRect(color = Color.White.copy(alpha = 0.28f), topLeft = Offset(0f, top), size = Size(size.width, trackHeight), cornerRadius = radius)
+      drawRoundRect(color = Color.White.copy(alpha = 0.24f), topLeft = Offset(0f, top), size = Size(size.width, trackHeight), cornerRadius = radius)
       drawRoundRect(
-        color = Color.White.copy(alpha = 0.92f),
+        color = Color.White.copy(alpha = 0.95f),
         topLeft = Offset(size.width * lowFraction, top),
         size = Size(size.width * (highFraction - lowFraction), trackHeight),
         cornerRadius = radius,
       )
       val markerX = (size.width * marker).coerceIn(8.dp.toPx(), size.width - 8.dp.toPx())
-      drawCircle(color = GlyviaInk, radius = size.height * 0.38f, center = Offset(markerX, size.height / 2f))
-      drawCircle(color = Color.White, radius = size.height * 0.20f, center = Offset(markerX, size.height / 2f))
+      drawCircle(color = GlyviaInk, radius = size.height * 0.42f, center = Offset(markerX, size.height / 2f))
+      drawCircle(color = Color.White, radius = size.height * 0.24f, center = Offset(markerX, size.height / 2f))
     }
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-      Text(
-        text = "Target $lowTarget–$highTarget mg/dL",
-        style = MaterialTheme.typography.labelMedium,
-        color = Color.White.copy(alpha = 0.92f),
-      )
-      if (target != null) {
+    if (target != null) {
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Text(
           text = formatTimeRange(target.timeFrom, target.timeTo),
           style = MaterialTheme.typography.labelMedium,
-          color = Color.White.copy(alpha = 0.92f),
+          color = Color.White.copy(alpha = 0.9f),
         )
       }
     }
@@ -233,16 +234,32 @@ fun DosePurposeLabel(purpose: DosePurpose): String = if (purpose == DosePurpose.
 }
 
 @Composable
-fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
+fun EmptyState(title: String, body: String, modifier: Modifier = Modifier, icon: Int? = null) {
   Surface(
     modifier = modifier.fillMaxWidth(),
     shape = RoundedCornerShape(20.dp),
-    color = MaterialTheme.colorScheme.surfaceVariant,
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
   ) {
     Column(
-      modifier = Modifier.padding(20.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = Modifier.padding(22.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+      if (icon != null) {
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.primaryContainer,
+          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ) {
+          Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Icon(
+              painter = painterResource(icon),
+              contentDescription = null,
+              modifier = Modifier.size(24.dp),
+            )
+          }
+        }
+      }
       Text(text = title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
       Text(text = body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
