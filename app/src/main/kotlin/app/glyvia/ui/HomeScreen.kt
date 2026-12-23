@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,7 +60,7 @@ fun HomeScreen(
 ) {
   val tokens = LocalGlyviaTokens.current
   val now = rememberNow()
-  var showManualDialog by remember { mutableStateOf(false) }
+  var showManualDialog by rememberSaveable { mutableStateOf(false) }
   val latest = state.latestEntry
 
   Column(
@@ -209,10 +210,9 @@ fun GlucoseHeader(
 ) {
   val tokens = LocalGlyviaTokens.current
   val status = entry.statusLabel(target)
-  val background = when {
-    entry.isLow -> HeaderLow
-    entry.status == app.glyvia.ble.ReadingStatus.HIGH -> HeaderHigh
-    entry.mgDl != null && entry.mgDl > targetHigh -> HeaderHigh
+  val background = when (status) {
+    "Low" -> HeaderLow
+    "High", "Above target", "Below target" -> HeaderHigh
     else -> HeaderInRange
   }
   val foreground = Color.White
@@ -333,8 +333,8 @@ fun ManualReadingDialog(
   onSave: (Int) -> Unit,
   initialValue: String = "",
 ) {
-  var text by remember { mutableStateOf(initialValue) }
-  var error by remember { mutableStateOf<String?>(null) }
+  var text by rememberSaveable { mutableStateOf(initialValue) }
+  var error by rememberSaveable { mutableStateOf<String?>(null) }
   AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text("Manual glucose reading") },

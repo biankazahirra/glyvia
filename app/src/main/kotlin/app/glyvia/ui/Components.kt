@@ -74,9 +74,11 @@ fun GlucoseEntry.statusLabel(target: TargetSlot? = null): String = when {
 }
 
 @Composable
-fun GlucoseEntry.color(): Color = when {
-  isLow -> LocalGlyviaTokens.current.low
+fun GlucoseEntry.color(target: TargetSlot? = null): Color = when {
+  isLow || status == ReadingStatus.LOW -> LocalGlyviaTokens.current.low
   status == ReadingStatus.HIGH -> LocalGlyviaTokens.current.high
+  target != null && mgDl != null && mgDl > target.high -> LocalGlyviaTokens.current.high
+  target != null && mgDl != null && mgDl < target.low -> LocalGlyviaTokens.current.high
   else -> LocalGlyviaTokens.current.inRange
 }
 

@@ -16,7 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -43,8 +43,8 @@ fun GlyviaAppUi(
 ) {
   val state = viewModel.uiState
   val viewerMode = state.cloud.viewerMode
-  var tab by remember { mutableStateOf(MainTab.HOME) }
-  var subScreen by remember { mutableStateOf<SubScreen?>(null) }
+  var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+  var subScreen by rememberSaveable { mutableStateOf<SubScreen?>(null) }
 
   LaunchedEffect(viewerMode) {
     val tabs = if (viewerMode) viewerTabs else ownerTabs

@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,15 +44,15 @@ fun ContextScreen(
   onVoidEvent: (String) -> Unit,
 ) {
   val now = rememberNow()
-  var type by remember { mutableStateOf(EventType.CARBS) }
-  var valueText by remember { mutableStateOf("") }
-  var noteText by remember { mutableStateOf("") }
-  var ketoneUnit by remember { mutableStateOf("BLOOD") }
-  var tags by remember { mutableStateOf(setOf<String>()) }
-  var linkReading by remember { mutableStateOf(false) }
-  var shared by remember { mutableStateOf(false) }
-  var error by remember { mutableStateOf<String?>(null) }
-  var savedMessage by remember { mutableStateOf<String?>(null) }
+  var type by rememberSaveable { mutableStateOf(EventType.CARBS) }
+  var valueText by rememberSaveable { mutableStateOf("") }
+  var noteText by rememberSaveable { mutableStateOf("") }
+  var ketoneUnit by rememberSaveable { mutableStateOf("BLOOD") }
+  var tags by rememberSaveable { mutableStateOf(setOf<String>()) }
+  var linkReading by rememberSaveable { mutableStateOf(false) }
+  var shared by rememberSaveable { mutableStateOf(false) }
+  var error by rememberSaveable { mutableStateOf<String?>(null) }
+  var savedMessage by rememberSaveable { mutableStateOf<String?>(null) }
   var editing by remember { mutableStateOf<EventEntity?>(null) }
   var voiding by remember { mutableStateOf<EventEntity?>(null) }
 

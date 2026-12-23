@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,12 +54,12 @@ fun InsulinScreen(
   val tokens = LocalGlyviaTokens.current
   val now = rememberNow()
   val activePens = state.activePens
-  var selectedPenId by remember { mutableStateOf<String?>(null) }
-  var units by remember { mutableStateOf(0.0) }
-  var purpose by remember { mutableStateOf(DosePurpose.MEAL) }
-  var linkReading by remember { mutableStateOf(false) }
+  var selectedPenId by rememberSaveable { mutableStateOf<String?>(null) }
+  var units by rememberSaveable { mutableStateOf(0.0) }
+  var purpose by rememberSaveable { mutableStateOf(DosePurpose.MEAL) }
+  var linkReading by rememberSaveable { mutableStateOf(false) }
   var pendingDuplicate by remember { mutableStateOf<Pair<PenEntity, DosePurpose>?>(null) }
-  var lastSaved by remember { mutableStateOf<String?>(null) }
+  var lastSaved by rememberSaveable { mutableStateOf<String?>(null) }
   var editingDose by remember { mutableStateOf<DoseRecord?>(null) }
   var voidingDose by remember { mutableStateOf<DoseRecord?>(null) }
   var editingPen by remember { mutableStateOf<PenEntity?>(null) }

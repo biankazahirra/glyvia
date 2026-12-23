@@ -113,7 +113,7 @@ fun ViewerEmergencyScreen(
             text = "${latest.valueText()} mg/dL",
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.ExtraBold,
-            color = latest.color(),
+            color = latest.color(state.targets.targetAt(latest.measuredAt)),
           )
           Text(
             text = if (latest.isManual) "Manual" else "Meter",
@@ -128,10 +128,11 @@ fun ViewerEmergencyScreen(
         )
       }
     }
+    val latestIsLow = latest?.isLow == true
     Surface(
       shape = RoundedCornerShape(20.dp),
-      color = HeaderLow,
-      contentColor = Color.White,
+      color = if (latestIsLow) HeaderLow else MaterialTheme.colorScheme.surfaceVariant,
+      contentColor = if (latestIsLow) Color.White else MaterialTheme.colorScheme.onSurface,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -264,7 +265,7 @@ private fun ViewerReadingsCard(state: GlyviaUiState, modifier: Modifier = Modifi
               text = "${entry.valueText()} mg/dL",
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
-              color = entry.color(),
+              color = entry.color(target),
             )
             Text(
               text = entry.statusLabel(target),
