@@ -35,7 +35,7 @@ begin
   raise exception 'not ok - expected error: %', descr;
 end $$;
 
-select '1..97';
+select '1..98';
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-000000000001', 'owner@test.local'),
@@ -161,6 +161,15 @@ select pg_temp.ok(
   and not has_table_privilege('authenticated', 'public.alert_deliveries', 'SELECT')
   and not has_table_privilege('authenticated', 'public.alert_deliveries', 'INSERT'),
   'authenticated can edit settings but cannot touch alert deliveries'
+);
+
+select pg_temp.ok(
+  has_table_privilege('service_role', 'public.alert_settings', 'SELECT')
+  and has_table_privilege('service_role', 'public.shares', 'SELECT')
+  and has_table_privilege('service_role', 'public.device_tokens', 'SELECT')
+  and has_table_privilege('service_role', 'public.device_tokens', 'DELETE')
+  and has_table_privilege('service_role', 'public.alert_deliveries', 'INSERT'),
+  'service_role can serve alert deliveries'
 );
 
 select pg_temp.ok(

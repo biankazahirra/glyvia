@@ -249,11 +249,14 @@ Checklist penutupan gate P4:
 
 ## 11. P5 Auto sync dan alert
 
-Terapkan migrasi ketiga setelah migrasi awal dan migrasi sharing:
+Terapkan migrasi P5 setelah migrasi awal dan migrasi sharing:
 
 ```text
 supabase/migrations/20261223100000_alerts.sql
+supabase/migrations/20261223110000_alert_service_role.sql
 ```
+
+Jika `20261223100000_alerts.sql` sudah pernah dijalankan, cukup jalankan `20261223110000_alert_service_role.sql`. Migrasi kedua memberi role `service_role` akses yang dibutuhkan Edge Function dan memuat ulang schema cache PostgREST.
 
 Cara A: buka **SQL Editor > New query**, salin seluruh isi file itu, lalu **Run**. Cara B: `supabase db push` dengan CLI. Jangan jalankan ulang migrasi sebelumnya. Migrasi ini membuat `alert_settings`, `alert_deliveries`, RLS, dan policy owner untuk alert settings.
 
