@@ -24,6 +24,7 @@ import app.glyvia.data.EventEntity
 import app.glyvia.data.GlyviaRepository
 import app.glyvia.data.MeterSyncStateEntity
 import app.glyvia.data.PenEntity
+import app.glyvia.domain.AlertRules
 import app.glyvia.domain.DosePurpose
 import app.glyvia.domain.DoseRecord
 import app.glyvia.domain.EventType
@@ -31,6 +32,7 @@ import app.glyvia.domain.GlucoseEntry
 import app.glyvia.domain.PenKind
 import app.glyvia.domain.TargetSlot
 import app.glyvia.domain.toKind
+import app.glyvia.reminders.AlertNotifier
 import app.glyvia.reminders.ReminderScheduler
 import app.glyvia.reminders.ReminderSettings
 
@@ -61,6 +63,7 @@ data class CloudUiState(
   val activeShareId: String? = null,
   val hasRevokedShare: Boolean = false,
   val sharingError: String? = null,
+  val veryHighThreshold: Int = AlertRules.DEFAULT_VERY_HIGH,
 )
 
 data class GlyviaUiState(
@@ -110,6 +113,7 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
   private val cloudSessionStore = app.container.cloudSessionStore
   private val sharingStore = app.container.sharingStore
   private val viewerSyncManager = app.container.viewerSyncManager
+  private val viewerPushRegistrar = app.container.viewerPushRegistrar
   private val association = MeterAssociation(application)
   private val scanner = GattServiceScanner(application)
   private var dismissedLowIds = mutableSetOf<String>()
@@ -188,8 +192,26 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
         ),
       )
       if (cloudConfig.isConfigured && session != null) {
-        if (storedViewer != null) launchViewerRefresh(silent = true) else refreshOwnerSharing()
+        if (storedViewer != null) {
+          launchViewerRefresh(silent = true)
+        } else {
+          refreshOwnerSharing()
+          refreshAlertSettings()
+        }
       }
+    }
+  }
+
+  private fun refreshAlertSettings() {
+    viewModelScope.launch {
+      val threshold = try {
+        val session = withContext(Dispatchers.IO) { cloudAuth.ensureFreshSession() } ?: return@launch
+        withContext(Dispatchers.IO) { cloudSharing.fetchAlertVeryHigh(session) } ?: return@launch
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        return@launch
+      }
+      uiState = uiState.copy(cloud = uiState.cloud.copy(veryHighThreshold = threshold))
     }
   }
 
@@ -284,11 +306,17 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
       )
       val result = withContext(Dispatchers.IO) { viewerSyncManager.refresh() }
       finishViewerSync(result, successMessage)
+      if (result is ViewerSyncResult.Success) {
+        withContext(Dispatchers.IO) { runCatching { viewerPushRegistrar.registerCurrentToken() } }
+      }
     } else {
       uiState = uiState.copy(cloud = uiState.cloud.copy(viewerMode = false, viewerOwnerId = null))
       val result = withContext(Dispatchers.IO) { cloudSyncManager.reconcileAfterSignIn() }
       finishCloudSync(result, successMessage)
-      if (result is UploadResult.Success) refreshOwnerSharing()
+      if (result is UploadResult.Success) {
+        refreshOwnerSharing()
+        refreshAlertSettings()
+      }
     }
   }
 
@@ -298,6 +326,9 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
     uiState = uiState.copy(cloud = uiState.cloud.copy(busy = true, message = null, error = null))
     viewModelScope.launch {
       try {
+        if (wasViewer) {
+          withContext(Dispatchers.IO) { runCatching { viewerPushRegistrar.unregisterCurrentToken() } }
+        }
         withContext(Dispatchers.IO) { cloudAuth.signOut() }
         if (wasViewer) {
           withContext(Dispatchers.IO) {
@@ -413,6 +444,41 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  fun cloudSaveAlertVeryHigh(input: String) {
+    if (uiState.cloud.busy) return
+    val value = input.trim().toIntOrNull()
+    if (value == null || !AlertRules.isValidVeryHigh(value)) {
+      uiState = uiState.copy(
+        cloud = uiState.cloud.copy(
+          error = "Enter a very high threshold between ${AlertRules.MIN_VERY_HIGH} and ${AlertRules.MAX_VERY_HIGH} mg/dL.",
+        ),
+      )
+      return
+    }
+    uiState = uiState.copy(cloud = uiState.cloud.copy(busy = true, message = null, error = null))
+    viewModelScope.launch {
+      try {
+        val session = withContext(Dispatchers.IO) { cloudAuth.ensureFreshSession() }
+        if (session == null) {
+          uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in to save alert settings."))
+          return@launch
+        }
+        withContext(Dispatchers.IO) { cloudSharing.saveAlertVeryHigh(session, value) }
+        uiState = uiState.copy(
+          cloud = uiState.cloud.copy(
+            busy = false,
+            message = "Very high alert threshold saved.",
+            error = null,
+            veryHighThreshold = value,
+          ),
+        )
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        failCloud(e)
+      }
+    }
+  }
+
   fun cloudAcceptInvite(code: String) {
     if (uiState.cloud.busy) return
     val cleanCode = code.trim()
@@ -444,6 +510,9 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
         )
         val result = withContext(Dispatchers.IO) { viewerSyncManager.refresh() }
         finishViewerSync(result, "Invite accepted. Viewer mode is on.")
+        if (result is ViewerSyncResult.Success) {
+          withContext(Dispatchers.IO) { runCatching { viewerPushRegistrar.registerCurrentToken() } }
+        }
       } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
         failCloud(e)
@@ -493,6 +562,9 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
       }
       ViewerSyncResult.Revoked -> {
         cloudStatusStore.recordError("Viewer access revoked")
+        viewModelScope.launch {
+          withContext(Dispatchers.IO) { runCatching { viewerPushRegistrar.unregisterCurrentToken() } }
+        }
         uiState = uiState.copy(
           cloud = uiState.cloud.copy(
             busy = false,
@@ -551,7 +623,9 @@ class GlyviaViewModel(application: Application) : AndroidViewModel(application) 
         uiState = uiState.copy(cloud = uiState.cloud.copy(busy = false, error = "Sign in to sync."))
       }
       is UploadResult.Failed -> {
-        cloudStatusStore.recordError(result.message)
+        if (cloudStatusStore.recordError(result.message)) {
+          AlertNotifier.notifySyncFailed(app)
+        }
         uiState = uiState.copy(
           cloud = uiState.cloud.copy(
             busy = false,

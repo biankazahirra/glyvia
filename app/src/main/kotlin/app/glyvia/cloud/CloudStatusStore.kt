@@ -15,8 +15,10 @@ class CloudStatusStore(context: Context) {
     prefs.edit().putLong(KEY_SYNC, syncedAt).remove(KEY_ERROR).apply()
   }
 
-  fun recordError(message: String) {
+  fun recordError(message: String): Boolean {
+    val changed = prefs.getString(KEY_ERROR, null) != message
     prefs.edit().putString(KEY_ERROR, message).apply()
+    return changed
   }
 
   private companion object {

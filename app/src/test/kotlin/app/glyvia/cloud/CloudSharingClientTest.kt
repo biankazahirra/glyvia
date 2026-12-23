@@ -145,6 +145,56 @@ class CloudSharingClientTest {
   }
 
   @Test
+  fun alertThresholdReadsAndSavesOwnerSetting() = runBlocking {
+    responder = { _, _, _ -> 200 to """[{"very_high":280}]""" }
+
+    assertEquals(280, client.fetchAlertVeryHigh(session))
+    assertEquals("/rest/v1/alert_settings", captured.single().path)
+    assertEquals("owner_id=eq.user-1&select=very_high&limit=1", captured.single().query)
+
+    captured.clear()
+    responder = { _, _, _ -> 200 to "" }
+    client.saveAlertVeryHigh(session, 260)
+
+    val request = captured.single()
+    assertEquals("POST", request.method)
+    assertEquals("/rest/v1/alert_settings", request.path)
+    assertEquals("on_conflict=owner_id", request.query)
+    assertEquals("resolution=merge-duplicates,return=minimal", request.headers["prefer"])
+    val body = JSONObject(request.body)
+    assertEquals("user-1", body.getString("owner_id"))
+    assertEquals(260, body.getInt("very_high"))
+    assertEquals(5_000L, body.getLong("updated_at"))
+
+    captured.clear()
+    responder = { _, _, _ -> 200 to "[]" }
+    assertNull(client.fetchAlertVeryHigh(session))
+  }
+
+  @Test
+  fun deviceTokenRegistersAndRemovesForCurrentUser() = runBlocking {
+    responder = { _, _, _ -> 200 to "" }
+
+    client.registerDeviceToken(session, "token-abc", now = 7_000L)
+    var request = captured.single()
+    assertEquals("POST", request.method)
+    assertEquals("/rest/v1/device_tokens", request.path)
+    assertEquals("on_conflict=user_id,fcm_token", request.query)
+    assertEquals("resolution=ignore-duplicates,return=minimal", request.headers["prefer"])
+    val body = JSONObject(request.body)
+    assertEquals("user-1", body.getString("user_id"))
+    assertEquals("token-abc", body.getString("fcm_token"))
+    assertEquals(7_000L, body.getLong("created_at"))
+
+    captured.clear()
+    client.removeDeviceToken(session, "token abc/1")
+    request = captured.single()
+    assertEquals("DELETE", request.method)
+    assertEquals("/rest/v1/device_tokens", request.path)
+    assertEquals("user_id=eq.user-1&fcm_token=eq.token+abc/1", request.query)
+  }
+
+  @Test
   fun generatedInviteCodeUsesUnambiguousTenChars() {
     val code = InviteCodes.generate()
 

@@ -29,6 +29,10 @@ android {
     fun quoted(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
     buildConfigField("String", "SUPABASE_URL", quoted(cloudProperty("SUPABASE_URL")))
     buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", quoted(cloudProperty("SUPABASE_PUBLISHABLE_KEY")))
+    buildConfigField("String", "FIREBASE_API_KEY", quoted(cloudProperty("FIREBASE_API_KEY")))
+    buildConfigField("String", "FIREBASE_APP_ID", quoted(cloudProperty("FIREBASE_APP_ID")))
+    buildConfigField("String", "FIREBASE_PROJECT_ID", quoted(cloudProperty("FIREBASE_PROJECT_ID")))
+    buildConfigField("String", "FIREBASE_GCM_SENDER_ID", quoted(cloudProperty("FIREBASE_GCM_SENDER_ID")))
   }
 
   buildTypes {
@@ -82,6 +86,7 @@ dependencies {
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.room.ktx)
   implementation(libs.vico.compose.m3)
+  implementation(libs.firebase.messaging)
   ksp(libs.androidx.room.compiler)
 
   debugImplementation(libs.androidx.compose.ui.tooling)

@@ -1,5 +1,7 @@
 package app.glyvia.cloud
 
+import app.glyvia.domain.AlertRules
+import java.net.URLEncoder
 import java.security.SecureRandom
 import java.util.UUID
 import org.json.JSONArray
@@ -85,6 +87,60 @@ class CloudSharingClient(
     )
   }
 
+  suspend fun fetchAlertVeryHigh(session: CloudSession): Int? {
+    val rows = getArray(
+      "$base/rest/v1/alert_settings?owner_id=eq.${session.userId}&select=very_high&limit=1",
+      session.accessToken,
+    )
+    val value = rows.firstOrNull()?.optInt("very_high", 0) ?: return null
+    return AlertRules.clampVeryHigh(value)
+  }
+
+  suspend fun saveAlertVeryHigh(session: CloudSession, veryHigh: Int) {
+    require(AlertRules.isValidVeryHigh(veryHigh)) {
+      "Very high threshold must be between ${AlertRules.MIN_VERY_HIGH} and ${AlertRules.MAX_VERY_HIGH} mg/dL"
+    }
+    val now = clock()
+    execute(
+      "POST",
+      "$base/rest/v1/alert_settings?on_conflict=owner_id",
+      session.accessToken,
+      JSONObject()
+        .put("owner_id", session.userId)
+        .put("created_at", now)
+        .put("updated_at", now)
+        .put("very_high", veryHigh)
+        .toString(),
+      mapOf("Prefer" to "resolution=merge-duplicates,return=minimal"),
+    )
+  }
+
+  suspend fun registerDeviceToken(session: CloudSession, token: String, now: Long = clock()) {
+    execute(
+      "POST",
+      "$base/rest/v1/device_tokens?on_conflict=user_id,fcm_token",
+      session.accessToken,
+      JSONObject()
+        .put("id", UUID.randomUUID().toString())
+        .put("user_id", session.userId)
+        .put("fcm_token", token)
+        .put("created_at", now)
+        .put("updated_at", now)
+        .toString(),
+      mapOf("Prefer" to "resolution=ignore-duplicates,return=minimal"),
+    )
+  }
+
+  suspend fun removeDeviceToken(session: CloudSession, token: String) {
+    val encoded = URLEncoder.encode(token, "UTF-8")
+    execute(
+      "DELETE",
+      "$base/rest/v1/device_tokens?user_id=eq.${session.userId}&fcm_token=eq.$encoded",
+      session.accessToken,
+      null,
+    )
+  }
+
   private suspend fun getArray(url: String, accessToken: String): List<JSONObject> {
     val body = execute("GET", url, accessToken, null)
     val array = runCatching { JSONArray(body) }.getOrElse {
@@ -93,13 +149,19 @@ class CloudSharingClient(
     return List(array.length()) { array.getJSONObject(it) }
   }
 
-  private suspend fun execute(method: String, url: String, accessToken: String, body: String?): String {
+  private suspend fun execute(
+    method: String,
+    url: String,
+    accessToken: String,
+    body: String?,
+    extraHeaders: Map<String, String> = emptyMap(),
+  ): String {
     val headers = mapOf(
       "apikey" to config.publishableKey,
       "Authorization" to "Bearer $accessToken",
       "Content-Type" to "application/json",
       "Accept" to "application/json",
-    )
+    ) + extraHeaders
     val result = http.execute(method, url, headers, body)
     if (result.status !in 200..299) {
       throw CloudRestException(errorMessage(result.body), result.status)

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import app.glyvia.GlyviaApp
+import app.glyvia.reminders.AlertNotifier
 
 class CloudSyncWorker(
   appContext: Context,
@@ -20,7 +21,9 @@ class CloudSyncWorker(
       }
       UploadResult.SignedOut -> Result.success()
       is UploadResult.Failed -> {
-        container.cloudStatusStore.recordError(result.message)
+        if (container.cloudStatusStore.recordError(result.message)) {
+          AlertNotifier.notifySyncFailed(applicationContext)
+        }
         if (result.retryable) Result.retry() else Result.failure()
       }
     }

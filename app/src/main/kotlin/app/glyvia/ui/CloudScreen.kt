@@ -1,5 +1,9 @@
 package app.glyvia.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -36,6 +41,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 
 @Composable
 fun CloudScreen(
@@ -49,11 +55,25 @@ fun CloudScreen(
   onCreateInvite: () -> Unit,
   onRevokeViewer: () -> Unit,
   onAcceptInvite: (String) -> Unit,
+  onSaveVeryHigh: (String) -> Unit,
 ) {
+  val context = LocalContext.current
   var email by remember { mutableStateOf("") }
   var password by remember { mutableStateOf("") }
   var inviteInput by remember { mutableStateOf("") }
   var confirmRevoke by remember { mutableStateOf(false) }
+  var thresholdInput by remember(state.veryHighThreshold) {
+    mutableStateOf(state.veryHighThreshold.toString())
+  }
+  var notificationsGranted by remember {
+    mutableStateOf(
+      ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED,
+    )
+  }
+  val notificationPermission = rememberLauncherForActivityResult(
+    ActivityResultContracts.RequestPermission(),
+  ) { granted -> notificationsGranted = granted }
 
   LaunchedEffect(Unit) { onRefresh() }
   LaunchedEffect(state.email) {
@@ -193,6 +213,28 @@ fun CloudScreen(
             )
           }
 
+          SectionCard(title = "Urgent alerts") {
+            Text(
+              "Alerts tell you when the Owner has a low or very high reading. Lock-screen text never shows the glucose value.",
+              style = MaterialTheme.typography.bodyMedium,
+            )
+            if (notificationsGranted) {
+              Text(
+                "Notifications are allowed on this phone.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            } else {
+              OutlinedButton(
+                onClick = { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+              ) {
+                Text("Allow notifications", style = MaterialTheme.typography.labelLarge)
+              }
+            }
+          }
+
           if (state.accessRevoked) {
             AcceptInviteCard(
               inviteInput = inviteInput,
@@ -313,6 +355,36 @@ fun CloudScreen(
             busy = state.busy,
             onAcceptInvite = { onAcceptInvite(inviteInput) },
           )
+
+          SectionCard(title = "Alerts") {
+            Text(
+              "Viewer push alerts for readings below 70 mg/dL and readings above your very high threshold. Readings older than 30 minutes at sync time are listed, not pushed.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+              value = thresholdInput,
+              onValueChange = { thresholdInput = it.filter { char -> char.isDigit() }.take(3) },
+              label = { Text("Very high threshold (mg/dL)") },
+              modifier = Modifier.fillMaxWidth(),
+              enabled = !state.busy,
+              singleLine = true,
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+            Text(
+              "Default 250 mg/dL. Allowed range 100 to 600 mg/dL.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+              onClick = { onSaveVeryHigh(thresholdInput) },
+              enabled = !state.busy,
+              shape = RoundedCornerShape(50),
+              modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            ) {
+              Text("Save threshold", style = MaterialTheme.typography.labelLarge)
+            }
+          }
 
           SectionCard(title = "Sync") {
             Text(

@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import app.glyvia.GlyviaApp
+import app.glyvia.cloud.CloudSyncScheduler
 import app.glyvia.domain.ReminderRules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +50,16 @@ class BootReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
       ReminderScheduler.createChannels(context)
+      AlertNotifier.createChannels(context)
       ReminderScheduler.reschedule(context)
+      val container = GlyviaApp.from(context).container
+      if (
+        container.cloudConfig.isConfigured &&
+        container.sharingStore.viewerOwnerId() == null &&
+        container.cloudSessionStore.load() != null
+      ) {
+        CloudSyncScheduler.scheduleUpload(context)
+      }
     }
   }
 }

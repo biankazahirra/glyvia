@@ -226,6 +226,7 @@ private fun GlyviaCloudScreen(
     onCreateInvite = { viewModel.cloudCreateInvite() },
     onRevokeViewer = { viewModel.cloudRevokeViewer() },
     onAcceptInvite = { code -> viewModel.cloudAcceptInvite(code) },
+    onSaveVeryHigh = { value -> viewModel.cloudSaveAlertVeryHigh(value) },
   )
 }
 

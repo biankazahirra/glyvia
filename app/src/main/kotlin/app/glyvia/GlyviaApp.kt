@@ -10,13 +10,17 @@ import app.glyvia.cloud.CloudStatusStore
 import app.glyvia.cloud.CloudSyncManager
 import app.glyvia.cloud.CloudSyncScheduler
 import app.glyvia.cloud.EncryptedSessionStore
+import app.glyvia.cloud.FcmClient
+import app.glyvia.cloud.FcmConfig
 import app.glyvia.cloud.RoomCloudStore
 import app.glyvia.cloud.SharingStore
 import app.glyvia.cloud.UrlConnectionCloudHttp
+import app.glyvia.cloud.ViewerPushRegistrar
 import app.glyvia.cloud.ViewerSyncManager
 import app.glyvia.data.DebugReadingStore
 import app.glyvia.data.GlyviaDatabase
 import app.glyvia.data.GlyviaRepository
+import app.glyvia.reminders.AlertNotifier
 import app.glyvia.reminders.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,8 +34,10 @@ class GlyviaApp : Application() {
 
   override fun onCreate() {
     super.onCreate()
+    container.fcmClient.initialize()
     container.start()
     ReminderScheduler.createChannels(this)
+    AlertNotifier.createChannels(this)
     ReminderScheduler.reschedule(this)
     MeterAssociation(this).ensureObserving()
   }
@@ -85,6 +91,19 @@ class AppContainer(app: Application) {
   val cloudSharing = CloudSharingClient(cloudConfig, cloudHttp)
   val cloudStatusStore = CloudStatusStore(app)
   val sharingStore = SharingStore(app)
+  val fcmConfig = FcmConfig(
+    BuildConfig.FIREBASE_API_KEY,
+    BuildConfig.FIREBASE_APP_ID,
+    BuildConfig.FIREBASE_PROJECT_ID,
+    BuildConfig.FIREBASE_GCM_SENDER_ID,
+  )
+  val fcmClient = FcmClient(fcmConfig, app)
+  val viewerPushRegistrar = ViewerPushRegistrar(
+    tokenSource = fcmClient,
+    sharing = cloudSharing,
+    sessionProvider = { cloudAuth.ensureFreshSession() },
+    viewerOwnerProvider = { sharingStore.viewerOwnerId() },
+  )
   private val cloudStore = RoomCloudStore(database, repository)
   val cloudSyncManager: CloudSyncManager = CloudSyncManager(
     store = cloudStore,
