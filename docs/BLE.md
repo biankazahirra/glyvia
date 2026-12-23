@@ -14,6 +14,7 @@ Status: community reports say it uses the standard Glucose Service. Verify every
 - Order: connect > discover > bond > enable notifications/indication > write RACP.
 - All records: `01 01`. From sequence N: `01 03 01 <N lo> <N hi>`. Success: `06 00 01 01`. Handle "no records found".
 - 0x2A18 flags: bit0 time offset, bit1 concentration + type/location, bit2 unit (0 kg/L, 1 mol/L), bit3 status, bit4 context follows.
+- Real Accu-Chek Instant packets send Date Time in UTC plus a positive Time Offset (observed 423 minutes in Asia/Jakarta). Parser adds Time Offset to Date Time to get local wall time; without this, readings sort 7 hours early and fresh-reading checks fail.
 - Values are IEEE-11073 SFLOAT; handle NaN/NRes/infinity. kg/L x 100000 = mg/dL.
 - Exclude control solution (sample type 10) from statistics and alerts.
 - Out-of-range HI/LO encoding and clock/memory reset behavior: find out and document.

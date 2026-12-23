@@ -26,7 +26,7 @@ class GlucoseMeasurementParserTest {
 
     assertEquals("SN123", reading.meterSerial)
     assertEquals(258, reading.sequence)
-    assertEquals(LocalDateTime.of(2026, 12, 22, 8, 30, 15), reading.meterTime)
+    assertEquals(LocalDateTime.of(2026, 12, 22, 7, 30, 15), reading.meterTime)
     assertEquals(-60, reading.timeOffsetMin)
     assertEquals(120, reading.mgDl)
     assertEquals(ReadingStatus.OK, reading.status)
@@ -35,6 +35,29 @@ class GlucoseMeasurementParserTest {
     assertFalse(reading.contextFollows)
     assertEquals("0B0201EA07 0C16081E0F C4FF 78B0 11 0000".replace(" ", ""), reading.rawHex)
     assertEquals(syncedAt, reading.syncedAt)
+  }
+
+  @Test
+  fun appliesPositiveTimeOffsetFromRealMeterPacket() {
+    val packet = packet(
+      flags = 0x0B,
+      sequence = 10,
+      year = 2026,
+      month = 12,
+      day = 23,
+      hour = 4,
+      minute = 35,
+      second = 11,
+      timeOffset = 423,
+      sfloat = 0xB078,
+      typeLocation = 0x11,
+      sensorStatus = 0,
+    )
+
+    val reading = GlucoseMeasurementParser.parse(packet, "SN123", syncedAt, "Asia/Jakarta")!!
+
+    assertEquals(423, reading.timeOffsetMin)
+    assertEquals(LocalDateTime.of(2026, 12, 23, 11, 38, 11), reading.meterTime)
   }
 
   @Test

@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     MeterSyncStateEntity::class,
     OutboxEntity::class,
   ],
-  version = 2,
+  version = 3,
   exportSchema = true,
 )
 abstract class GlyviaDatabase : RoomDatabase() {
@@ -44,6 +44,15 @@ abstract class GlyviaDatabase : RoomDatabase() {
       }
     }
 
+    private val MIGRATION_2_3 = object : Migration(2, 3) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          "UPDATE meter_readings SET meter_time = meter_time + time_offset_min * 60000 " +
+            "WHERE time_offset_min IS NOT NULL AND time_offset_min != 0",
+        )
+      }
+    }
+
     @Volatile
     private var instance: GlyviaDatabase? = null
 
@@ -53,7 +62,7 @@ abstract class GlyviaDatabase : RoomDatabase() {
           context.applicationContext,
           GlyviaDatabase::class.java,
           "glyvia.db",
-        ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
       }
   }
 }

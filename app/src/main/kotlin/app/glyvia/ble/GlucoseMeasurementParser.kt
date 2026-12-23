@@ -30,7 +30,7 @@ object GlucoseMeasurementParser {
     if (flags and FLAG_CONCENTRATION == 0) return null
 
     val sequence = u16(bytes, 1)
-    val time = try {
+    val rawTime = try {
       LocalDateTime.of(
         u16(bytes, 3),
         bytes[5].toInt() and 0xFF,
@@ -49,6 +49,12 @@ object GlucoseMeasurementParser {
       if (bytes.size < index + 2) return null
       timeOffsetMin = s16(bytes, index)
       index += 2
+    }
+    // Accu-Chek Instant sends Date Time in UTC; Time Offset converts it to local wall time.
+    val time = try {
+      if (timeOffsetMin != null) rawTime.plusMinutes(timeOffsetMin.toLong()) else rawTime
+    } catch (_: DateTimeException) {
+      return null
     }
 
     if (bytes.size < index + 2) return null

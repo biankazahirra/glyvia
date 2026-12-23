@@ -15,7 +15,7 @@ All rows: `id` (client UUID), `owner_id`, `created_at`, `updated_at`.
 | alert_settings | owner_id, very_high |
 | alert_deliveries | owner_id, reading_id, reading_kind, level, sent_at |
 
-- Unique: (owner_id, meter_serial, sequence_number, meter_time).
+- Unique: (owner_id, meter_serial, sequence_number, meter_time). Meter `meter_time` is stored as local wall time converted from the meter's UTC Date Time plus Time Offset.
 - Edits of logs create an audit row. No hard delete of medical records from the app.
 - Room is the source of truth on the Owner phone; an outbox + WorkManager pushes upserts with retry.
 - Viewer caches read-only and shows "last synced".
