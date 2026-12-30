@@ -1,27 +1,31 @@
-# Glyvia agent kit
+# Glyvia
 
-## Start
-1. Copy this folder into an empty Git repository.
-2. Install skills (Node and Android CLI required), from the repo root:
-```bash
-npx impeccable install                         # UI/UX design
-npx skills add supabase/agent-skills           # Supabase + Postgres/RLS
-android init                                   # Android CLI skill
-android skills list                            # check current names, then e.g.
-android skills add testing-setup --project=.
-android skills add edge-to-edge --project=.
-android skills add navigation-3 --project=.
-```
-Review third-party skills before installing; they run with your agent's permissions.
+An Android glucose journal built with Kotlin, Jetpack Compose and Room. The app keeps readings on the device and supports optional syncing and sharing with a linked viewer.
 
-3. Optional: export the mockup (Share > Export > PNG/HTML) into `design/mockup/`.
-4. Run `/impeccable init` once; it should keep the existing PRODUCT.md and DESIGN.md.
+## How a reading moves through the app
 
-## One new agent session per phase
-```
-Read AGENTS.md and docs/PROGRESS.md. Do Phase <N> only, following docs/phases/P<N>.md.
-Show a short plan and wait for my approval. Stop at the phase gate.
+1. Record a reading manually or import one from a compatible Bluetooth Low Energy meter.
+2. Review the reading in history alongside notes and insulin records. The import logic checks for duplicate measurements.
+3. Explore trends on the chart or export a report. Optional sharing uses Supabase and Firebase messaging.
+
+The [meter notes](docs/BLE.md) cover the Bluetooth protocol. The [data model](docs/DATA.md) and [Room schemas](app/schemas) document persistence.
+
+## Build and test
+
+Use JDK 17, Android SDK 36 and an Android 12 or newer device or emulator. From the repository root, run
+
+```sh
+./gradlew testDebugUnitTest assembleDebug
 ```
 
-## You provide
-Android phones (Bian and Fer), the Accu-Chek Instant, a Supabase project, a Firebase project (push). Never paste the meter PIN or secret keys into chat or Git.
+On Windows, use `gradlew.bat`. The debug APK is written to `app/build/outputs/apk/debug/`. Use fictional entries for a first run.
+
+The [Android workflow](.github/workflows/ci.yml) runs unit tests and builds a debug APK. Tests cover meter parsing, duplicate detection, sync merges, report export and chart data. Hardware pairing, background reconnection and push delivery require separate device checks.
+
+## Optional cloud features
+
+The debug build accepts empty cloud settings. To test synchronization, use a separate development backend and the [Supabase migrations](supabase/migrations). The [app build configuration](app/build.gradle.kts) reads client settings from environment variables or an untracked `local.properties` file. Keep privileged backend credentials out of the app.
+
+## Scope
+
+Personal software project for record keeping. It has not been clinically validated. Bluetooth compatibility and notification delivery can vary by device. Keep private readings, exports and pairing information out of issues and commits.

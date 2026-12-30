@@ -14,10 +14,20 @@
 .cxx
 local.properties
 
-# AI agent configs
-/.agents/
-/.opencode/
-/AGENTS.md
-/CLAUDE.md
-/skills-lock.json
-/.superpowers/
+# Local workspace configuration and credentials
+/.*/
+!/.github/
+/*.md
+!/README.md
+!/PRODUCT.md
+!/DESIGN.md
+!/LICENSE.md
+!/CHANGELOG.md
+/*-lock.json
+!/package-lock.json
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+google-services.json
