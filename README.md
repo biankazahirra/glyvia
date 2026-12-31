@@ -2,6 +2,10 @@
 
 An Android glucose journal built with Kotlin, Jetpack Compose and Room. The app keeps readings on the device and supports optional syncing and sharing with a linked viewer.
 
+## Why I built Glyvia
+
+I wanted to make a glucose log easier to review. A number alone tells only part of the story, so I designed the journal to keep readings alongside notes and insulin records. I also wanted the journal to work without a cloud account.
+
 ## How a reading moves through the app
 
 1. Record a reading manually or import one from a compatible Bluetooth Low Energy meter.
